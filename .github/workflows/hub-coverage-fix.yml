@@ -235,7 +235,7 @@ jobs:
           if-no-files-found: error
 
       # --- Credentials ---------------------------------------------------------
-      - name: Fetch Anthropic key + GitHub PAT from Vault
+      - name: Fetch Anthropic key from Vault
         id: vault
         if: ${{ steps.select.outputs.count != '0' }}
         uses: hashicorp/vault-action@v4
@@ -245,12 +245,11 @@ jobs:
           path: ${{ secrets.VAULT_JWT_PATH }}
           role: ${{ secrets.VAULT_JWT_ROLE }}
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
-          # Only the step outputs are used. Exporting would leave the workspace-install PAT in the
+          # Only the step output is used. Exporting would leave the Anthropic key in the
           # environment of every later step, including the agent.
           exportEnv: false
           secrets: |
             secret/data/products/qa/ci/common CLAUDE_API_KEY | ANTHROPIC_API_KEY ;
-            secret/data/products/qa/ci/common GH_TOKEN | GH_PAT ;
 
       # The only write token. Scoped to api-test-generator (the same grant spec-bump-check.yml uses
       # for its bump PRs). There is deliberately NO token for camunda-hub: the agent cannot write
@@ -292,6 +291,32 @@ jobs:
           vault-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
           vault-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
 
+      # Installation token for the PRIVATE camunda/workspace-cli-v2, used only to
+      # authenticate the `go install` below. camunda now forbids classic PATs
+      # from these repos org-wide (403 "Personal access tokens (classic) are
+      # forbidden from accessing this repository") — what broke the PAT this
+      # replaced; the qa-processes App is installed on workspace-cli-v2, so its
+      # token is the credential that works, and it can't expire out-of-band.
+      # Mirrors camunda/c8-cross-component-e2e-tests#4807. Gated on count only
+      # (not DRY_RUN) — the install runs in dry runs too.
+      - name: Generate qa-processes App token (workspace-cli-v2 install)
+        id: qa-token-workspace-cli
+        if: ${{ steps.select.outputs.count != '0' }}
+        continue-on-error: true
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@7a9c6f3e477321400802c88290068f88a7ed5684
+        with:
+          github-app-id-vault-key: GITHUB_APP_ID
+          github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
+          github-app-private-key-vault-key: GITHUB_APP_SECRET
+          github-app-private-key-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
+          vault-auth-method: jwt
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          vault-url: ${{ secrets.VAULT_ADDR }}
+          owner: camunda
+          repositories: workspace-cli-v2
+
       # --- Toolchain (same pins as triage-camunda-hub-nightly.yml; bump together) ----
       - name: Setup Go (for workspace-cli)
         if: ${{ steps.select.outputs.count != '0' }}
@@ -299,23 +324,24 @@ jobs:
         with:
           go-version: 'stable'
 
-      - name: Install workspace-cli
+      - name: Install workspace-cli-v2
         if: ${{ steps.select.outputs.count != '0' }}
         env:
           GOPRIVATE: github.com/camunda/*
-          GH_PAT: ${{ steps.vault.outputs.GH_PAT }}
+          GOTOOLCHAIN: auto
+          WORKSPACE_CLI_TOKEN: ${{ steps.qa-token-workspace-cli.outputs.token }}
         run: |
           set -euo pipefail
-          if [ -z "$GH_PAT" ]; then
-            echo "::error::No GitHub PAT from Vault: cannot fetch the private workspace-cli module."
+          if [ -z "$WORKSPACE_CLI_TOKEN" ]; then
+            echo "::error::No workspace-cli-v2 install token. The qa-processes App must be installed on camunda/workspace-cli-v2 — see the 'Generate qa-processes App token (workspace-cli-v2 install)' step."
             exit 1
           fi
-          # Scoped, temporary gitconfig: the PAT cannot outlive this step.
+          # Scoped, temporary gitconfig: the token cannot outlive this step.
           GIT_CONFIG_GLOBAL="$(mktemp)"
           export GIT_CONFIG_GLOBAL
           trap 'rm -f "$GIT_CONFIG_GLOBAL"' EXIT
-          git config --global url."https://x-access-token:${GH_PAT}@github.com/camunda/workspace-cli".insteadOf "https://github.com/camunda/workspace-cli"
-          go install github.com/camunda/workspace-cli/cmd/workspace@e1b3f19dd244957db5eb3b4ebd5bc71999c3deb0
+          git config --global url."https://x-access-token:${WORKSPACE_CLI_TOKEN}@github.com/camunda/workspace-cli-v2".insteadOf "https://github.com/camunda/workspace-cli-v2"
+          go install github.com/camunda/workspace-cli-v2/cmd/workspace@e7129d1784a282da24327e4e4c7ebbb78bdc254d
           echo "$HOME/go/bin" >> "$GITHUB_PATH"
 
       - name: Install Claude Code CLI

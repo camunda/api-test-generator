@@ -250,14 +250,14 @@ jobs:
         run: ./docker/start-hub.sh stop || true
 
       # --- Secrets from Vault (GitHub OIDC/JWT) -------------------------------
-      # Anthropic key + a GitHub PAT, from the SAME Vault KV path this repo's
-      # nightly already reads (SLACK_BOT_USER_OAUTH_TOKEN + TESTRAIL_*), so no
-      # new policy is needed — KV v2 read is path-level. Key names match what
-      # lives at qa/ci/common: CLAUDE_API_KEY, GH_TOKEN. (GitHub *writes* use
-      # the qa-processes App tokens below, not this PAT — it exists solely to
-      # authenticate the workspace-cli install below, see that step's comment.
+      # Anthropic key, from the SAME Vault KV path this repo's nightly already
+      # reads (SLACK_BOT_USER_OAUTH_TOKEN + TESTRAIL_*), so no new policy is
+      # needed — KV v2 read is path-level. Key name matches what lives at
+      # qa/ci/common: CLAUDE_API_KEY. (GitHub writes use the qa-processes App
+      # tokens below; the private workspace-cli install is authenticated by its
+      # own qa-processes App token too, see that step — no long-lived PAT here.)
       # Required, so a genuinely-missing key fails loudly.
-      - name: Fetch Anthropic key + GitHub PAT from Vault
+      - name: Fetch Anthropic key from Vault
         id: vault
         # Only the agent needs these, and the agent only runs when has_reports
         # is true (see below) — gating it here too means a Vault hiccup on a
@@ -273,7 +273,6 @@ jobs:
           jwtGithubAudience: ${{ secrets.VAULT_JWT_AUDIENCE }}
           secrets: |
             secret/data/products/qa/ci/common CLAUDE_API_KEY | ANTHROPIC_API_KEY ;
-            secret/data/products/qa/ci/common GH_TOKEN | GH_PAT ;
 
       # Two separately-scoped GitHub App tokens — the agent's write access is
       # asymmetric by design (camunda-hub: issues only; api-test-generator: may
@@ -321,6 +320,34 @@ jobs:
           vault-url: ${{ secrets.VAULT_ADDR }}
           owner: camunda
           repositories: api-test-generator
+
+      # Installation token for the PRIVATE camunda/workspace-cli-v2, used only to
+      # authenticate the `go install` below. camunda now forbids classic PATs
+      # from these repos org-wide (403 "Personal access tokens (classic) are
+      # forbidden from accessing this repository") — that is what broke the PAT
+      # this replaced, every night from 2026-11-29. The qa-processes App is
+      # installed on workspace-cli-v2, so its token is the credential that works;
+      # it is also minted fresh each run, so it can't expire out-of-band.
+      # Mirrors camunda/c8-cross-component-e2e-tests#4807. continue-on-error like
+      # the sibling token steps: if the App grant is missing the output is empty
+      # and the install step's own guard fails loudly with an actionable message.
+      - name: Generate qa-processes App token (workspace-cli-v2 install)
+        id: qa-token-workspace-cli
+        if: ${{ steps.reports.outputs.has_reports == 'true' }}
+        continue-on-error: true
+        uses: camunda/infra-global-github-actions/generate-github-app-token-from-vault-secrets@7a9c6f3e477321400802c88290068f88a7ed5684
+        with:
+          github-app-id-vault-key: GITHUB_APP_ID
+          github-app-id-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
+          github-app-private-key-vault-key: GITHUB_APP_SECRET
+          github-app-private-key-vault-path: secret/data/products/qa/ci/github.com/apps/camunda/qa-processes
+          vault-auth-method: jwt
+          vault-auth-jwt-path: ${{ secrets.VAULT_JWT_PATH }}
+          vault-auth-jwt-role: ${{ secrets.VAULT_JWT_ROLE }}
+          vault-auth-jwt-audience: ${{ secrets.VAULT_JWT_AUDIENCE }}
+          vault-url: ${{ secrets.VAULT_ADDR }}
+          owner: camunda
+          repositories: workspace-cli-v2
 
       # Best-effort label pre-creation, deterministic bash (not left to the
       # agent's own retry-on-error, which is fuzzier). kind/bug already exists
@@ -398,44 +425,44 @@ jobs:
         with:
           node-version: '22'
 
-      # Pinned to a commit SHA (workspace-cli has no tagged releases) rather
-      # than @latest, so an upstream breaking change can't silently start
-      # failing nightly triage — bump intentionally. SHA = camunda/
-      # workspace-cli main HEAD @ 2026-07-15.
+      # Pinned to a commit SHA rather than @latest, so an upstream breaking
+      # change can't silently start failing nightly triage — bump intentionally.
+      # SHA = camunda/workspace-cli-v2 main HEAD @ 2026-12-02. (v2 replaced the
+      # now-archived camunda/workspace-cli; the `workspace create --manifest`
+      # surface and the manifest schema are unchanged.)
       #
-      # workspace-cli is ITSELF a private repo (a separate concern from "which
-      # repos workspace-cli clones" — the "Configure git credentials for
-      # cloning" step below, for camunda-hub) — go install's checksum lookup
-      # against sum.golang.org 404s for a private module, and it then falls
-      # back to an unauthenticated `git ls-remote`, which fails outright. Two
-      # things fix this, matching the same pattern the c8-orchestration-
-      # cluster-e2e-nightly-fix.yml reference this agent is modeled on
-      # already uses: GOPRIVATE tells Go to skip the public checksum lookup
-      # entirely for camunda/*, and a repo-specific insteadOf authenticates
-      # the actual git fetch with the Vault-issued PAT — the qa-processes App
-      # token can't be used here, it has no grant on this repo.
-      - name: Install workspace-cli
+      # workspace-cli-v2 is ITSELF a private repo (a separate concern from "which
+      # repos it clones" — the "Configure git credentials for cloning" step
+      # below, for camunda-hub) — go install's checksum lookup against
+      # sum.golang.org 404s for a private module, and it then falls back to an
+      # unauthenticated `git ls-remote`, which fails outright. GOPRIVATE tells Go
+      # to skip the public checksum lookup for camunda/*, and a repo-specific
+      # insteadOf authenticates the git fetch with the qa-processes App token
+      # (classic PATs are forbidden on this repo org-wide). GOTOOLCHAIN=auto lets
+      # Go fetch the toolchain v2's go.mod pins.
+      - name: Install workspace-cli-v2
         if: ${{ steps.reports.outputs.has_reports == 'true' }}
         env:
           GOPRIVATE: github.com/camunda/*
-          GH_PAT: ${{ steps.vault.outputs.GH_PAT }}
+          GOTOOLCHAIN: auto
+          WORKSPACE_CLI_TOKEN: ${{ steps.qa-token-workspace-cli.outputs.token }}
         run: |
           set -euo pipefail
-          if [ -z "$GH_PAT" ]; then
-            echo "::error::No GitHub PAT from Vault — cannot authenticate the private workspace-cli module fetch."
+          if [ -z "$WORKSPACE_CLI_TOKEN" ]; then
+            echo "::error::No workspace-cli-v2 install token. The qa-processes App must be installed on camunda/workspace-cli-v2 — see the 'Generate qa-processes App token (workspace-cli-v2 install)' step."
             exit 1
           fi
           # Scoped, temporary gitconfig for this credential only — NOT the
           # persistent $HOME/.gitconfig the later camunda-hub clone rewrite
           # uses. If `go install` fails (or anything else in this step does),
-          # the trap still removes it: the PAT can never outlive this one
+          # the trap still removes it: the token can never outlive this one
           # step, regardless of exit status, and never needs the later
           # "Scrub git credentials" step to find and remove it.
           GIT_CONFIG_GLOBAL="$(mktemp)"
           export GIT_CONFIG_GLOBAL
           trap 'rm -f "$GIT_CONFIG_GLOBAL"' EXIT
-          git config --global url."https://x-access-token:${GH_PAT}@github.com/camunda/workspace-cli".insteadOf "https://github.com/camunda/workspace-cli"
-          go install github.com/camunda/workspace-cli/cmd/workspace@e1b3f19dd244957db5eb3b4ebd5bc71999c3deb0
+          git config --global url."https://x-access-token:${WORKSPACE_CLI_TOKEN}@github.com/camunda/workspace-cli-v2".insteadOf "https://github.com/camunda/workspace-cli-v2"
+          go install github.com/camunda/workspace-cli-v2/cmd/workspace@e7129d1784a282da24327e4e4c7ebbb78bdc254d
           echo "$HOME/go/bin" >> "$GITHUB_PATH"
 
       # Pinned version (same as the c8-orchestration-cluster-e2e-nightly-fix.yml
