@@ -1,5 +1,5 @@
 {
   "$comment": "Spec pin for the bundled-spec invariants regression layer. The invariants in configs/camunda-oca/regression-invariants.test.ts assert named properties of the upstream spec content fingerprinted by `expectedSpecHash`. `specRef` MUST be a full 40-char commit SHA on camunda/camunda (not a branch like `main`) so the baseline does not drift on every upstream merge. CI fetches the spec at `specRef` (requires camunda-schema-bundler >= 2.1.0 for SHA support) and aborts early via tests/regression/spec-pin.setup.ts if its hash drifts, so reviewers see a clear 'spec changed upstream — re-pin' signal instead of confusing invariant failures. To bump: pick a newer SHA, run `SPEC_REF=<sha> npm run fetch-spec:ref`, regenerate the pipeline, update any invariants whose values legitimately changed, then update both fields below in the same PR.",
-  "specRef": "50a8f18cbfc714b40192d1d0398bf8c3049b18d3",
-  "expectedSpecHash": "sha256:5438922d8d7dbda939a594eb4dff6e0b1bf14bac10072af18a3df7fd48a47106"
+  "specRef": "cef49a91882a5f4fbdf75f867c5fc3d7b5febc9f",
+  "expectedSpecHash": "sha256:d7ccaafb971131271da216b26f55d85ef7766309f590ced8ba6eefbf6d087cf6"
 }
