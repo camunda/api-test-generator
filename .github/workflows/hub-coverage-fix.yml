@@ -336,10 +336,24 @@ jobs:
             echo "::error::No workspace-cli-v2 install token. The qa-processes App must be installed on camunda/workspace-cli-v2 — see the 'Generate qa-processes App token (workspace-cli-v2 install)' step."
             exit 1
           fi
-          # Scoped, temporary gitconfig: the token cannot outlive this step.
+          # The installation token carries the App's full permission set on
+          # workspace-cli-v2 (the Vault wrapper can't scope it to read-only), so
+          # the cleanup trap revokes it the moment the fetch is done and removes
+          # the temp gitconfig — the write-capable credential never outlives the
+          # read it was minted for, rather than staying valid until the job-end
+          # auto-revoke. Mirrors camunda/c8-cross-component-e2e-tests#4807.
           GIT_CONFIG_GLOBAL="$(mktemp)"
           export GIT_CONFIG_GLOBAL
-          trap 'rm -f "$GIT_CONFIG_GLOBAL"' EXIT
+          cleanup() {
+            rc=$?
+            rm -f "$GIT_CONFIG_GLOBAL"
+            if ! GH_TOKEN="${WORKSPACE_CLI_TOKEN}" gh api --method DELETE /installation/token >/dev/null 2>&1; then
+              echo "::error::Could not revoke the workspace-cli-v2 installation token."
+              exit 1
+            fi
+            exit $rc
+          }
+          trap cleanup EXIT
           git config --global url."https://x-access-token:${WORKSPACE_CLI_TOKEN}@github.com/camunda/workspace-cli-v2".insteadOf "https://github.com/camunda/workspace-cli-v2"
           go install github.com/camunda/workspace-cli-v2/cmd/workspace@e7129d1784a282da24327e4e4c7ebbb78bdc254d
           echo "$HOME/go/bin" >> "$GITHUB_PATH"

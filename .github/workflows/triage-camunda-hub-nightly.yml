@@ -453,14 +453,25 @@ jobs:
             exit 1
           fi
           # Scoped, temporary gitconfig for this credential only — NOT the
-          # persistent $HOME/.gitconfig the later camunda-hub clone rewrite
-          # uses. If `go install` fails (or anything else in this step does),
-          # the trap still removes it: the token can never outlive this one
-          # step, regardless of exit status, and never needs the later
-          # "Scrub git credentials" step to find and remove it.
+          # persistent $HOME/.gitconfig the later camunda-hub clone rewrite uses.
+          # The cleanup trap removes it AND revokes the installation token on
+          # exit (any exit status), so the write-capable credential is gone from
+          # git config and dead on GitHub's side before the agent runs — not just
+          # confined to this step. The Vault wrapper can't scope the token to
+          # read-only, so we revoke early rather than wait for the job-end
+          # auto-revoke. Mirrors camunda/c8-cross-component-e2e-tests#4807.
           GIT_CONFIG_GLOBAL="$(mktemp)"
           export GIT_CONFIG_GLOBAL
-          trap 'rm -f "$GIT_CONFIG_GLOBAL"' EXIT
+          cleanup() {
+            rc=$?
+            rm -f "$GIT_CONFIG_GLOBAL"
+            if ! GH_TOKEN="${WORKSPACE_CLI_TOKEN}" gh api --method DELETE /installation/token >/dev/null 2>&1; then
+              echo "::error::Could not revoke the workspace-cli-v2 installation token."
+              exit 1
+            fi
+            exit $rc
+          }
+          trap cleanup EXIT
           git config --global url."https://x-access-token:${WORKSPACE_CLI_TOKEN}@github.com/camunda/workspace-cli-v2".insteadOf "https://github.com/camunda/workspace-cli-v2"
           go install github.com/camunda/workspace-cli-v2/cmd/workspace@e7129d1784a282da24327e4e4c7ebbb78bdc254d
           echo "$HOME/go/bin" >> "$GITHUB_PATH"
