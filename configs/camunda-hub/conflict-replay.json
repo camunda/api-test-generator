@@ -188,6 +188,11 @@
       "operationId": "getCredentialDeployments",
       "issue": "https://github.com/camunda/api-test-generator/issues/757",
       "reason": "The documented 409 is the basic-authentication error, which needs a credential deployed to an environment on a Self-Managed cluster that uses basic authentication. The test Hub has no environment with a cluster."
+    },
+    {
+      "operationId": "updateCredential",
+      "issue": "https://github.com/camunda/api-test-generator/issues/757",
+      "reason": "The documented 409 needs a credential still deployed to an environment that the new targets drop. The test Hub has no environment with a reachable cluster to deploy to."
     }
   ]
 }
