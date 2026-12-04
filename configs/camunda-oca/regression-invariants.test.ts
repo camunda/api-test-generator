@@ -11,6 +11,7 @@ import {
   getFeatureOutputDir,
   getGraphDir,
   getPlaywrightSuiteDir,
+  getRequestValidationSuiteDir,
   getScenariosDir,
   getSdkOutDir,
   getSpecBundleDir,
@@ -21,6 +22,12 @@ import { PENDING_BINDING } from '../../path-analyser/src/types.js';
 import { generateOneOfAmbiguous } from '../../request-validation/src/analysis/oneOfAmbiguous.js';
 import { loadRequestValidationConfig } from '../../request-validation/src/config.js';
 import { loadSpec } from '../../request-validation/src/spec/loader.js';
+import {
+  END_OF_RUN_GROUPS,
+  groupOperationIds,
+  loadEndOfRunOps,
+  titlePattern,
+} from '../../scripts/e2e/end-of-run-ops.ts';
 
 /**
  * Bundled-spec invariants — Layer 3 of the layered test strategy (#36).
@@ -11922,6 +11929,90 @@ describeForThisConfig('config invariants: request-defaults queryParameters (#854
         if (!required.has(name)) offenders.push(`${opId}.${name}: not a required query param`);
       }
     }
+    expect(offenders).toEqual([]);
+  });
+});
+
+describeForThisConfig('bundled-spec invariants: end-of-run operations (#843)', () => {
+  const ops = loadEndOfRunOps(join(REPO_ROOT, 'configs', CONFIG_NAME));
+  const listed = new Set(groupOperationIds(ops, END_OF_RUN_GROUPS));
+
+  function specOperations(): { operationId: string; method: string; path: string }[] {
+    // biome-ignore lint/plugin: runtime contract boundary for parsed JSON — bundled OpenAPI spec; only paths/methods/operationId are read.
+    const spec = JSON.parse(readFileSync(BUNDLED_SPEC_PATH, 'utf8')) as {
+      paths: Record<string, Record<string, { operationId?: string }>>;
+    };
+    const out: { operationId: string; method: string; path: string }[] = [];
+    for (const [path, item] of Object.entries(spec.paths)) {
+      for (const [method, op] of Object.entries(item)) {
+        if (typeof op?.operationId === 'string')
+          out.push({ operationId: op.operationId, method, path });
+      }
+    }
+    return out;
+  }
+
+  it('every listed operation exists in the spec', () => {
+    const inSpec = new Set(specOperations().map((o) => o.operationId));
+    expect([...listed].filter((id) => !inSpec.has(id))).toEqual([]);
+  });
+
+  // Class-scoped: a new operation that switches the cluster mode, restores,
+  // or pauses/resumes exporting must not land in the normal run, where it
+  // would change the cluster for every later test.
+  it('every mode-change, restore and exporting pause/resume operation is listed in the right group', () => {
+    const offenders: string[] = [];
+    for (const op of specOperations()) {
+      const write = op.method === 'post' || op.method === 'patch' || op.method === 'put';
+      if (!write) continue;
+      const recovering = /\/(mode|restore)$/.test(op.path);
+      const processing = /\/exporting\/(pause|resume)$/.test(op.path);
+      const group = recovering ? 'recovering' : processing ? 'processing' : undefined;
+      if (!group) continue;
+      if (!ops[group].some((e) => e.operationId === op.operationId)) {
+        offenders.push(
+          `${op.operationId} (${op.method.toUpperCase()} ${op.path}) belongs in "${group}"`,
+        );
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  // The run-time selection: the --grep pattern run-oca.sh builds must match
+  // the tests of exactly the listed operations, in both suites, so nothing
+  // listed leaks into the normal run and nothing else is held back.
+  it("the end-of-run --grep pattern selects exactly the listed operations' tests", () => {
+    const pattern = new RegExp(titlePattern([...listed]));
+    const offenders: string[] = [];
+    const matchedOps = new Set<string>();
+    const positive = readdirSync(GENERATED_TESTS_DIR).filter(
+      (f) => f.endsWith('.feature.spec.ts') || f.endsWith('.variant.spec.ts'),
+    );
+    for (const f of positive) {
+      const op = f.replace(/\.(feature|variant)\.spec\.ts$/, '');
+      const src = readFileSync(join(GENERATED_TESTS_DIR, f), 'utf8');
+      for (const m of src.matchAll(/\btest\(\s*'([^']+)'/g)) {
+        const hit = pattern.test(` ${op} ${m[1]}`);
+        if (hit) matchedOps.add(op);
+        if (hit !== listed.has(op))
+          offenders.push(`${f}: '${m[1]}' ${hit ? 'matches' : 'does not match'}`);
+      }
+    }
+    const rvDir = join(getRequestValidationSuiteDir(REPO_ROOT), 'unsecured');
+    const recovering = new Set(ops.recovering.map((e) => e.operationId));
+    const rvPattern = new RegExp(titlePattern([...recovering]));
+    for (const f of readdirSync(rvDir).filter((x) => x.endsWith('.spec.ts'))) {
+      const src = readFileSync(join(rvDir, f), 'utf8');
+      for (const block of src.split(/\n\s*test\(/).slice(1)) {
+        const title = /^\s*'([^']+)'/.exec(block)?.[1];
+        const op = /operationId: '([^']+)'/.exec(block)?.[1];
+        if (!title || !op) continue;
+        const hit = rvPattern.test(` ${title}`);
+        if (hit !== recovering.has(op))
+          offenders.push(`${f}: '${title}' ${hit ? 'matches' : 'does not match'}`);
+      }
+    }
+    expect([...listed].filter((op) => !matchedOps.has(op))).toEqual([]);
     expect(offenders).toEqual([]);
   });
 });
