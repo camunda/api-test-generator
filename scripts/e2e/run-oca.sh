@@ -292,8 +292,22 @@ merge_into() { # base delta — fold an end-of-run report into the suite's repor
     PW_FAIL=1
     return
   fi
-  python3 "$MERGE_REPORT" "$1" "$2" || { echo "  ⚠ could not merge $2 into $1" >&2; PW_FAIL=1; }
-  rm -f "$2"
+  # No base report (the normal pass crashed before writing it, the case the
+  # EXIT trap exists for): the end-of-run report becomes the suite's report,
+  # so its results still reach the summary and the artifact.
+  if [ ! -f "$1" ]; then
+    mv "$2" "$1"
+    echo "  ⚠ $(basename "$1") was missing; it now holds only the end-of-run results" >&2
+    return
+  fi
+  # Delete the end-of-run report only once it is merged; on failure keep it
+  # next to the base so its results are still in the artifact.
+  if python3 "$MERGE_REPORT" "$1" "$2"; then
+    rm -f "$2"
+  else
+    echo "  ⚠ could not merge $(basename "$2") into $(basename "$1"); kept it as a separate report" >&2
+    PW_FAIL=1
+  fi
 }
 
 run_positive_op() { # operationId [extra env…]
