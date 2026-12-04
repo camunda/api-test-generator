@@ -12,7 +12,9 @@ import type { QueryParamValue, RequiredQueryParameter } from './types.js';
  *     a date window brackets the data the run itself creates and the
  *     generated code stays deterministic.
  * Without a configured value, an enum parameter gets its first value. Any
- * other required parameter is reported as missing.
+ * other required parameter is reported as missing. A configured name the
+ * operation does not require is ignored and reported back; a malformed value
+ * is an error in our own config and throws.
  */
 
 const DURATION_RE = /^([+-])?P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/;
@@ -72,18 +74,19 @@ export function resolveRequiredQueryParams(
   opId: string,
   params: readonly RequiredQueryParameter[] | undefined,
   configured: Record<string, unknown> | undefined,
-): { queryParams: { name: string; value: QueryParamValue }[]; missing: string[] } {
+): {
+  queryParams: { name: string; value: QueryParamValue }[];
+  missing: string[];
+  /** Configured names the operation does not require; ignored, for the caller to warn about. */
+  ignored: string[];
+} {
   const required = params ?? [];
-  // A configured name the operation does not require is stale or a typo:
-  // fail rather than silently ignore it.
+  // A configured name the operation does not require (any more) is upstream
+  // drift or a typo. It must not stop the planner (the nightlies plan
+  // against the latest upstream spec), so it is ignored and returned for the
+  // caller to warn about; the pinned invariant fails on it (#854 review).
   const requiredNames = new Set(required.map((p) => p.name));
-  for (const name of Object.keys(configured ?? {})) {
-    if (!requiredNames.has(name)) {
-      throw new Error(
-        `request-defaults.json queryParameters.${opId}.${name}: ${opId} has no required query parameter "${name}".`,
-      );
-    }
-  }
+  const ignored = Object.keys(configured ?? {}).filter((name) => !requiredNames.has(name));
   const queryParams: { name: string; value: QueryParamValue }[] = [];
   const missing: string[] = [];
   for (const param of required) {
@@ -98,5 +101,19 @@ export function resolveRequiredQueryParams(
       missing.push(param.name);
     }
   }
-  return { queryParams, missing };
+  return { queryParams, missing, ignored };
+}
+
+const warnedIgnored = new Set<string>();
+
+/** Warn once per operation and name about a configured query param that is ignored. */
+export function warnIgnoredQueryParams(opId: string, ignored: readonly string[]): void {
+  for (const name of ignored) {
+    const key = `${opId}.${name}`;
+    if (warnedIgnored.has(key)) continue;
+    warnedIgnored.add(key);
+    console.warn(
+      `⚠ request-defaults.json queryParameters.${key}: ${opId} has no required query parameter "${name}" (renamed, made optional or removed upstream, or a typo). Ignored; update the config.`,
+    );
+  }
 }

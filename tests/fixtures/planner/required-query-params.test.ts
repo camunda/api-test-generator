@@ -120,6 +120,7 @@ describe('resolveRequiredQueryParams', () => {
     expect(resolveRequiredQueryParams('op', [mode], { mode: 'RECOVERING' })).toEqual({
       queryParams: [{ name: 'mode', value: { kind: 'literal', value: 'RECOVERING' } }],
       missing: [],
+      ignored: [],
     });
   });
 
@@ -145,6 +146,7 @@ describe('resolveRequiredQueryParams', () => {
     expect(resolveRequiredQueryParams('op', [id, mode], undefined)).toEqual({
       queryParams: [{ name: 'mode', value: { kind: 'literal', value: 'PROCESSING' } }],
       missing: ['id'],
+      ignored: [],
     });
   });
 
@@ -157,10 +159,25 @@ describe('resolveRequiredQueryParams', () => {
     );
   });
 
-  it('fails on a configured param the operation does not require (stale config)', () => {
-    expect(() =>
-      resolveRequiredQueryParams('op', [mode], { mode: 'RECOVERING', typo: 'x' }),
-    ).toThrow(/queryParameters\.op\.typo/);
+  // A configured name the operation does not require (any more) is upstream
+  // drift or a typo. The nightlies plan against the latest upstream spec, so
+  // it must not stop the planner: it is ignored and returned for a warning,
+  // and the pinned invariant fails on it (#854 review).
+  it('ignores a configured param the operation does not require, and reports it', () => {
+    const resolved = resolveRequiredQueryParams('op', [mode], { mode: 'RECOVERING', typo: 'x' });
+    expect(resolved.queryParams).toEqual([
+      { name: 'mode', value: { kind: 'literal', value: 'RECOVERING' } },
+    ]);
+    expect(resolved.missing).toEqual([]);
+    expect(resolved.ignored).toEqual(['typo']);
+  });
+
+  it('reports a configured operation without any required query param as ignored', () => {
+    expect(resolveRequiredQueryParams('op', undefined, { mode: 'RECOVERING' })).toEqual({
+      queryParams: [],
+      missing: [],
+      ignored: ['mode'],
+    });
   });
 });
 

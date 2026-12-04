@@ -38,7 +38,7 @@ import {
   validateOptionalFields,
 } from './optionalFields.js';
 import { deriveOptionalFields } from './optionalFieldsDerive.js';
-import { resolveRequiredQueryParams } from './queryParams.js';
+import { resolveRequiredQueryParams, warnIgnoredQueryParams } from './queryParams.js';
 import {
   generateOptionalSubShapeVariants,
   generateScenariosForEndpoint,
@@ -768,11 +768,12 @@ export function buildRequestPlan(
     // prerequisite needs its required params as much as the endpoint does);
     // the emitter appends `queryParams` to the URL and refuses to emit a
     // step with `missingQueryParams`.
-    const { queryParams, missing } = resolveRequiredQueryParams(
+    const { queryParams, missing, ignored } = resolveRequiredQueryParams(
       opRef.operationId,
       graph.operations[opRef.operationId]?.requiredQueryParameters,
       loadRequestDefaults().queryParameters?.[opRef.operationId],
     );
+    warnIgnoredQueryParams(opRef.operationId, ignored);
     if (queryParams.length) step.queryParams = queryParams;
     if (missing.length) step.missingQueryParams = missing;
     // #304: stamp 409-declaration so the emitter can flag client-minted
@@ -1034,6 +1035,7 @@ function annotateEventualWaits(steps: RequestStep[], graph: OperationGraph): voi
         witnessOp.requiredQueryParameters,
         loadRequestDefaults().queryParameters?.[state.witness.operationId],
       );
+      warnIgnoredQueryParams(state.witness.operationId, witnessQuery.ignored);
       producerStep.eventualWaitsAfter.push({
         state: stateName,
         witness: {
