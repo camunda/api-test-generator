@@ -31,10 +31,16 @@ import {
 import { getEmitterRoleForOperation } from 'path-analyser/ontology/operationRoles';
 import type { EndpointScenarioCollection, GlobalContextSeed } from 'path-analyser/types';
 import { parseCliArgs } from './cli-args.js';
-import { buildCoverage, type CoverageResult, templateOutputDir } from './coverage.js';
+import {
+  buildCoverage,
+  type CoverageResult,
+  reconcileCoverageWithEmittedSpecs,
+  templateOutputDir,
+} from './coverage.js';
 import { buildCoverageSummary, loadSpecOperationIds } from './coverageSummary.js';
 import { type CsharpOperationMap, createCsharpEmitter } from './csharp-sdk/emitter.js';
 import { materializeCsharpSupport } from './csharp-sdk/materialize-support.js';
+import { EmissionFailures } from './emissionFailures.js';
 import { createJsSdkEmitter } from './js-sdk/emitter.js';
 import { materializeSdkSupport } from './js-sdk/materialize-support.js';
 import { OperationMapJsonSource } from './js-sdk/sdk-mapping.js';
@@ -749,10 +755,17 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
     // scenario-template lifecycle suite). Should be empty on a healthy
     // spec; a non-empty set surfaces planner / coverage drift.
     const emittedFeatureOpIds = new Set<string>();
+    // Per-file errors skip that file and the run goes on; a missing required
+    // query value gets its own warning and a summary after both loops (see
+    // EmissionFailures).
+    const emissionFailures = new EmissionFailures();
     for (const f of files) {
+      // The suite this file emits, for the missing-query-value report.
+      let suite: string | undefined;
       try {
         const content = await fs.readFile(path.join(featureDir, f), 'utf8');
         const parsed = parseScenarioCollection(content);
+        suite = parsed.endpoint?.operationId;
         if (!parsed.endpoint?.operationId) continue;
         if (
           coverage.suppressedOpIds.has(parsed.endpoint.operationId) ||
@@ -765,8 +778,7 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
         emittedFeatureOpIds.add(parsed.endpoint.operationId);
         count++;
       } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        console.warn('Skipping file (parse/emission failed):', f, msg);
+        emissionFailures.record(f, 'feature', e, suite);
       }
     }
     // Issue #105: also materialise optional sub-shape variant scenarios
@@ -786,9 +798,11 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
       }
     }
     for (const f of variantFiles) {
+      let suite: string | undefined;
       try {
         const content = await fs.readFile(path.join(variantDir, f), 'utf8');
         const parsed = parseScenarioCollection(content);
+        suite = parsed.endpoint?.operationId;
         if (!parsed.endpoint?.operationId) continue;
         // Explicit positive-suppress removes the op's feature AND variant specs
         // (a suppressed op is out of scope / can't pass). Template-derived
@@ -799,8 +813,7 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
         await writeEmitted(emitter, parsed, buildCtx(parsed.endpoint.operationId, 'variant'));
         variantCount++;
       } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        console.warn('Skipping variant file (parse/emission failed):', f, msg);
+        emissionFailures.record(f, 'variant', e, suite);
       }
     }
     // Template-derived suites (Lift 22 / #270; extended in #280 with
@@ -840,10 +853,25 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
           globalContextSeeds: seedsArg,
           clientMintedFixtures: readClientMintedFixtures(emitterConfig),
           validatedRoutes,
+          // Template scenario files are named after their subject.
+          onError: (f, e) => emissionFailures.record(f, 'template', e, f.replace(/\.json$/, '')),
         });
         lifecycleCount += written.length;
       }
+      // Template coverage was computed before emission and suppressed the
+      // covered operations' feature specs. Claim only lifecycle specs that
+      // were actually written: an operation whose template failed to emit has
+      // no test, so it must show as unmapped (#854 review).
+      const reconciled = await reconcileCoverageWithEmittedSpecs(coverage, outDir);
+      coverage = reconciled.coverage;
+      if (reconciled.dropped.length > 0) {
+        const ops = [...new Set(reconciled.dropped.map((d) => d.operationId))].sort();
+        console.warn(
+          `⚠ ${ops.length} operation(s) lost template coverage because their lifecycle spec was not written; reported as unmapped: ${ops.join(', ')}`,
+        );
+      }
     }
+    emissionFailures.reportSummary();
     // #335: build a deterministic coverage summary alongside the raw
     // suppression set / entries. The summary block answers "how many
     // operations in the spec are covered, by what kind of suite, and

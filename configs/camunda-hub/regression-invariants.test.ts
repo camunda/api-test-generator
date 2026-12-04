@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   getActiveConfigName,
+  getGraphDir,
   getPlaywrightSuiteDir,
   getRequestValidationSuiteDir,
   getSpecBundleDir,
@@ -1097,5 +1098,51 @@ describeForThisConfig('camunda-hub bundled-spec invariants (#128)', () => {
     } finally {
       rmSync(out, { recursive: true, force: true });
     }
+  });
+});
+
+describeForThisConfig('config invariants: request-defaults queryParameters (#854 review)', () => {
+  // Class-scoped: every request-defaults.json `queryParameters` entry must
+  // name an operation in the spec and one of its REQUIRED query params. The
+  // planner ignores a stale entry with a warning instead of stopping (the
+  // nightlies plan against the latest upstream spec), so this pinned check
+  // is what catches a typo in PR CI and upstream drift in the daily
+  // spec-bump check.
+  it('every queryParameters entry names an operation and one of its required query params', () => {
+    const configPath = join(REPO_ROOT, 'configs', CONFIG_NAME, 'request-defaults.json');
+    // biome-ignore lint/plugin: runtime contract boundary for parsed JSON — per-config request defaults; only `queryParameters` is read.
+    const config = JSON.parse(readFileSync(configPath, 'utf8')) as {
+      queryParameters?: Record<string, Record<string, unknown>>;
+    };
+    const graphPath = join(getGraphDir(REPO_ROOT), 'operation-dependency-graph.json');
+    // biome-ignore lint/plugin: runtime contract boundary for parsed JSON — extractor-emitted dependency graph; only operations[].parameters is read.
+    const graph = JSON.parse(readFileSync(graphPath, 'utf8')) as {
+      operations: {
+        operationId: string;
+        parameters?: { name?: string; location?: string; required?: boolean }[];
+      }[];
+    };
+    const requiredByOp = new Map(
+      graph.operations.map((op) => [
+        op.operationId,
+        new Set(
+          (op.parameters ?? [])
+            .filter((p) => p.location === 'query' && p.required === true)
+            .map((p) => String(p.name)),
+        ),
+      ]),
+    );
+    const offenders: string[] = [];
+    for (const [opId, params] of Object.entries(config.queryParameters ?? {})) {
+      const required = requiredByOp.get(opId);
+      if (!required) {
+        offenders.push(`${opId}: no such operation in the spec`);
+        continue;
+      }
+      for (const name of Object.keys(params)) {
+        if (!required.has(name)) offenders.push(`${opId}.${name}: not a required query param`);
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 });

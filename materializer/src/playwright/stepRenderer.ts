@@ -34,12 +34,60 @@ export const BODY_PLACEHOLDER_RE = /"\\?\$\{([^}]+)\}"/g;
  * URL (and a 4xx) when a path-param binding is missing, rather than
  * the ambiguous string `"undefined"`.
  */
-export function buildUrlExpression(pathTemplate: string): string {
-  return (
+export function buildUrlExpression(
+  pathTemplate: string,
+  query?: Pick<RequestStep, 'operationId' | 'queryParams' | 'missingQueryParams'>,
+): string {
+  const pathExpr =
     '`' +
     pathTemplate.replace(/\{([^}]+)\}/g, (_, p) => `\${ctx.${camelCase(p)}Var || '\${${p}}'}`) +
-    '`'
-  );
+    '`';
+  return pathExpr + queryStringExpression(query);
+}
+
+/**
+ * A positive step whose operation has a required query parameter the planner
+ * found no value for (#843). The materializer skips that suite with a
+ * dedicated warning and a summary (see `EmissionFailures`).
+ */
+export class MissingQueryParamsError extends Error {
+  readonly operationId: string;
+  readonly params: readonly string[];
+  constructor(operationId: string, params: readonly string[]) {
+    super(
+      `${operationId}: required query parameter(s) ${params.join(', ')} have no value. ` +
+        `Add them to configs/<config>/request-defaults.json → queryParameters.${operationId} ` +
+        '(a literal, or { "now": "<ISO-8601 duration>" }), or suppress the operation in positive-suppress.json.',
+    );
+    this.name = 'MissingQueryParamsError';
+    this.operationId = operationId;
+    this.params = params;
+  }
+}
+
+/**
+ * The ` + '?' + new URLSearchParams({...}).toString()` suffix for a step's
+ * required query params (#843), or '' when it has none. A `now` value is an
+ * expression evaluated when the test runs, not a literal frozen at
+ * generation time. A step the planner could not find a value for is refused:
+ * sending it without the param would only ever produce a 400.
+ */
+function queryStringExpression(
+  query: Pick<RequestStep, 'operationId' | 'queryParams' | 'missingQueryParams'> | undefined,
+): string {
+  if (query?.missingQueryParams?.length) {
+    throw new MissingQueryParamsError(query.operationId, query.missingQueryParams);
+  }
+  const params = query?.queryParams ?? [];
+  if (params.length === 0) return '';
+  const entries = params.map(({ name, value }) => {
+    if (value.kind === 'literal') return `${JSON.stringify(name)}: ${JSON.stringify(value.value)}`;
+    const at =
+      value.offsetMs < 0 ? `Date.now() - ${-value.offsetMs}` : `Date.now() + ${value.offsetMs}`;
+    const expr = value.as === 'iso' ? `new Date(${at}).toISOString()` : `String(${at})`;
+    return `${JSON.stringify(name)}: ${expr}`;
+  });
+  return ` + '?' + new URLSearchParams({ ${entries.join(', ')} }).toString()`;
 }
 
 /**
@@ -304,7 +352,7 @@ export function renderEventualWait(wait: EventualWaitSpec, idx: number): string[
   const respVar = `witnessResp${idx + 1}`;
   out.push(`  // Wait for ${wait.state} (eventual; witness: ${w.operationId})`);
   out.push(`  {`);
-  out.push(`    const witnessUrl = baseUrl + ${buildUrlExpression(w.pathTemplate)};`);
+  out.push(`    const witnessUrl = baseUrl + ${buildUrlExpression(w.pathTemplate, w)};`);
   out.push(`    const headers = await authHeaders();`);
   const optionFields: string[] = [
     `method: '${w.method.toUpperCase()}'`,

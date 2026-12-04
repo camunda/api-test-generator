@@ -133,6 +133,12 @@ export interface OperationNode extends OperationRef {
   // from its semanticType (issue #61). Populated in graphLoader from the
   // raw operation node.
   pathParameters?: { name: string; semanticType?: string }[];
+  /**
+   * The operation's REQUIRED query parameters (#843), with what the planner
+   * needs to pick a value: `enum`, `type`, `format`. Populated in graphLoader
+   * from the raw operation node; optional query params are not listed.
+   */
+  requiredQueryParameters?: RequiredQueryParameter[];
   // Issue #37: optional sub-shape grouping for variant-scenario planning.
   // Derived from request-body semantic leaves whose `fieldPath` shares an
   // optional object/array-of-object ancestor (e.g. `startInstructions[]`
@@ -524,6 +530,23 @@ export interface ExtractedRequestVariantsIndex {
   byOperation: Record<string, RequestOneOfGroupSummary[]>;
 }
 
+/** A required query parameter of an operation, as the planner sees it (#843). */
+export interface RequiredQueryParameter {
+  name: string;
+  type?: string;
+  format?: string;
+  enum?: string[];
+}
+
+/**
+ * A query parameter value for a positive step (#843): a literal, or a time
+ * offset from the moment the test runs, rendered as an ISO-8601 timestamp or
+ * as epoch milliseconds depending on the parameter's type.
+ */
+export type QueryParamValue =
+  | { kind: 'literal'; value: string }
+  | { kind: 'now'; offsetMs: number; as: 'iso' | 'epochMillis' };
+
 export interface RequestStep {
   operationId: string;
   method: string;
@@ -533,6 +556,19 @@ export interface RequestStep {
    * looking the operation back up in the graph. */
   serverOverride?: string;
   pathParams?: { name: string; var: string }[];
+  /**
+   * Values for the operation's required query parameters (#843), resolved by
+   * the planner from `request-defaults.json` → `queryParameters`, else the
+   * first enum value. The emitter appends them to the URL.
+   */
+  queryParams?: { name: string; value: QueryParamValue }[];
+  /**
+   * Required query parameters the planner found no value for. The emitter
+   * refuses to emit a step that has any, so a positive test is never sent
+   * without a required param; an operation suppressed from the positive
+   * suite never reaches the emitter and can still be planned.
+   */
+  missingQueryParams?: string[];
   bodyTemplate?: unknown; // object with ${var} placeholders
   bodyKind?: 'json' | 'multipart';
   multipartTemplate?: unknown; // object suitable for Playwright multipart option
@@ -619,6 +655,11 @@ export interface EventualWaitSpec {
     predicate: WitnessPredicate;
     waitUpToMs?: number;
     pollIntervalMs?: number;
+    /** Required query params of the witness op, resolved like a step's
+     *  (#843, #854 review). See {@link RequestStep.queryParams}. */
+    queryParams?: { name: string; value: QueryParamValue }[];
+    /** See {@link RequestStep.missingQueryParams}. */
+    missingQueryParams?: string[];
   };
 }
 

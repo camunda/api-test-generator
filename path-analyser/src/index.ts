@@ -38,6 +38,7 @@ import {
   validateOptionalFields,
 } from './optionalFields.js';
 import { deriveOptionalFields } from './optionalFieldsDerive.js';
+import { resolveRequiredQueryParams, warnIgnoredQueryParams } from './queryParams.js';
 import {
   generateOptionalSubShapeVariants,
   generateScenariosForEndpoint,
@@ -763,6 +764,18 @@ export function buildRequestPlan(
           : {}),
       },
     };
+    // #843: required query parameters. Resolved for every step (a
+    // prerequisite needs its required params as much as the endpoint does);
+    // the emitter appends `queryParams` to the URL and refuses to emit a
+    // step with `missingQueryParams`.
+    const { queryParams, missing, ignored } = resolveRequiredQueryParams(
+      opRef.operationId,
+      graph.operations[opRef.operationId]?.requiredQueryParameters,
+      loadRequestDefaults().queryParameters?.[opRef.operationId],
+    );
+    warnIgnoredQueryParams(opRef.operationId, ignored);
+    if (queryParams.length) step.queryParams = queryParams;
+    if (missing.length) step.missingQueryParams = missing;
     // #304: stamp 409-declaration so the emitter can flag client-minted
     // identifier bindings consumed by this step as `{ unique: true }`,
     // ensuring cross-run identifiers diverge and the second run against
@@ -1016,6 +1029,13 @@ function annotateEventualWaits(steps: RequestStep[], graph: OperationGraph): voi
       const producerStep = steps[producerIdx];
       producerStep.eventualWaitsAfter ||= [];
       if (producerStep.eventualWaitsAfter.some((w) => w.state === stateName)) continue;
+      // The witness GET needs its required query params like any step (#843).
+      const witnessQuery = resolveRequiredQueryParams(
+        state.witness.operationId,
+        witnessOp.requiredQueryParameters,
+        loadRequestDefaults().queryParameters?.[state.witness.operationId],
+      );
+      warnIgnoredQueryParams(state.witness.operationId, witnessQuery.ignored);
       producerStep.eventualWaitsAfter.push({
         state: stateName,
         witness: {
@@ -1028,6 +1048,8 @@ function annotateEventualWaits(steps: RequestStep[], graph: OperationGraph): voi
           },
           waitUpToMs: state.witness.waitUpToMs,
           pollIntervalMs: state.witness.pollIntervalMs,
+          ...(witnessQuery.queryParams.length ? { queryParams: witnessQuery.queryParams } : {}),
+          ...(witnessQuery.missing.length ? { missingQueryParams: witnessQuery.missing } : {}),
         },
       });
     }
@@ -2208,6 +2230,12 @@ function getArtifactsRegistry(): ArtifactRegistryEntry[] {
 type RequestDefaults = {
   operations?: Record<string, Record<string, unknown>>;
   global?: Record<string, unknown>;
+  /**
+   * Values for required query parameters, per operation (#843): a literal, or
+   * `{ "now": "<ISO-8601 duration>" }` computed at test run time. See
+   * `path-analyser/src/queryParams.ts`.
+   */
+  queryParameters?: Record<string, Record<string, unknown>>;
 };
 let requestDefaultsCache: RequestDefaults | null = null;
 function loadRequestDefaults(): RequestDefaults {

@@ -81,7 +81,7 @@ export async function extractResponseAndRequestVariants(baseDir: string, semanti
   const responses: ResponseShapeSummary[] = [];
   const requestGroups: RequestOneOfGroupSummary[] = [];
   // Per-operation success status map. Populated for every operation that
-  // declares a 2xx (200/201/204) response, even when there is no JSON body.
+  // declares a 2xx response (first declared one), even when there is no JSON body.
   // Used by the request-plan builder to assert the correct HTTP status for
   // each step (final and prerequisite). 204 No-Content endpoints in
   // particular have no JSON shape but must still be asserted as 204.
@@ -92,16 +92,18 @@ export async function extractResponseAndRequestVariants(baseDir: string, semanti
     for (const [, op] of Object.entries(methods || {})) {
       if (!op?.operationId) continue;
       const operationId = op.operationId;
-      // Pick the first 2xx response declared by the operation (200/201/204).
+      // Pick the first 2xx response declared by the operation (200, 201,
+      // 202 Accepted, 204, …). Any 2xx counts: restricting this to
+      // 200/201/204 left 202-only operations (restore, takeRuntimeBackup,
+      // triggerClusterRebalance) with no entry, so their positive tests fell
+      // back to asserting 200, a status the spec never documents (#843).
       // We record `successStatusByOp[operationId]` for every such operation,
       // even when it has no JSON body (e.g. 204 No-Content), so that the
       // request-plan builder can assert the correct HTTP status. The JSON
       // schema parsing below only runs when there *is* a JSON body — hence
       // an operation can be present in `successStatusByOp` without producing
       // an entry in `responses`.
-      const successCode = Object.keys(op.responses || {}).find((c) =>
-        ['200', '201', '204'].includes(c),
-      );
+      const successCode = Object.keys(op.responses || {}).find((c) => /^2\d\d$/.test(c));
       if (successCode) successStatusByOp[operationId] = Number(successCode);
       const success = successCode ? op.responses?.[successCode] : undefined;
       const ctSchemas: { ct: string; schema: JsonSchema }[] = [];

@@ -79,6 +79,13 @@ export interface EmitTemplateSuitesOptions {
    * `validateResponse`, like the per-endpoint feature specs. Omitted: no body validation.
    */
   validatedRoutes?: ReadonlySet<string>;
+  /**
+   * Called for a template file that fails to parse or emit (#854 review); the
+   * file is skipped either way. The materializer passes its EmissionFailures
+   * so these are reported with the feature and variant failures. Without it,
+   * the plain warning is logged.
+   */
+  onError?: (file: string, error: unknown) => void;
 }
 
 /** The key {@link EmitTemplateSuitesOptions.validatedRoutes} uses for a route and expected status. */
@@ -233,8 +240,12 @@ export async function emitTemplateSuites(opts: EmitTemplateSuitesOptions): Promi
       await fs.writeFile(outPath, source, 'utf8');
       written.push(outPath);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      console.warn('Skipping template file (parse/emission failed):', f, msg);
+      if (opts.onError) {
+        opts.onError(f, e);
+      } else {
+        const msg = e instanceof Error ? e.message : String(e);
+        console.warn('Skipping template file (parse/emission failed):', f, msg);
+      }
     }
   }
   return written;
@@ -744,7 +755,7 @@ function appendInlineRequestStep(
   validatedRoutes?: ReadonlySet<string>,
 ): void {
   const respVar = `resp${idx + 1}`;
-  const urlExpr = buildUrlExpression(step.pathTemplate);
+  const urlExpr = buildUrlExpression(step.pathTemplate, step);
   const method = step.method.toLowerCase();
   lines.push(`    await test.step('${escapeQuotes(label)}', async () => {`);
   // The shared `renderInlineStepLines` returns lines at 4-space indent
@@ -816,7 +827,7 @@ function appendObserveByIdStatusStep(
     );
   }
   const respVar = `resp${idx + 1}`;
-  const urlExpr = buildUrlExpression(step.requestPlan.pathTemplate);
+  const urlExpr = buildUrlExpression(step.requestPlan.pathTemplate, step.requestPlan);
   const method = step.requestPlan.method.toLowerCase();
   const expectedStatus = step.assertion.expectedStatus;
   const isEC = ecOps.has(step.operationId);
@@ -876,7 +887,7 @@ function appendObserveMembershipStep(
     );
   }
   const respVar = `resp${idx + 1}`;
-  const urlExpr = buildUrlExpression(step.requestPlan.pathTemplate);
+  const urlExpr = buildUrlExpression(step.requestPlan.pathTemplate, step.requestPlan);
   const method = step.requestPlan.method.toLowerCase();
   // Resolve binding name + access chains early so we can build the
   // awaitEventually predicate (passed into `renderInlineStepLines`)
@@ -1221,7 +1232,7 @@ function appendObserveFieldEqualsStep(
     );
   }
   const respVar = `resp${idx + 1}`;
-  const urlExpr = buildUrlExpression(step.requestPlan.pathTemplate);
+  const urlExpr = buildUrlExpression(step.requestPlan.pathTemplate, step.requestPlan);
   const method = step.requestPlan.method.toLowerCase();
   const isEC = ecOps.has(step.operationId);
   lines.push(`    await test.step('${escapeQuotes(label)}', async () => {`);
@@ -1412,7 +1423,7 @@ function appendObserveStateEqualsStep(
     );
   }
   const respVar = `resp${idx + 1}`;
-  const urlExpr = buildUrlExpression(step.requestPlan.pathTemplate);
+  const urlExpr = buildUrlExpression(step.requestPlan.pathTemplate, step.requestPlan);
   const method = step.requestPlan.method.toLowerCase();
   const isEC = ecOps.has(step.operationId);
   lines.push(`    await test.step('${escapeQuotes(label)}', async () => {`);

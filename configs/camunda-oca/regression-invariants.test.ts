@@ -11752,3 +11752,176 @@ describeForThisConfig('bundled-spec invariants: multipart binary parts are sent 
     expect(offenders).toEqual([]);
   });
 });
+
+describeForThisConfig(
+  'bundled-spec invariants: positive success status and required query params (#843)',
+  () => {
+    // Shared by the two invariants below.
+    function readScenarioFiles(dir: string): { file: string; scenarios: unknown[] }[] {
+      if (!existsSync(dir)) {
+        throw new Error(
+          `Scenario directory not found at ${dir}. Run 'npm run testsuite:generate' first.`,
+        );
+      }
+      return readdirSync(dir)
+        .filter((f) => f.endsWith('.json'))
+        .map((f) => {
+          // biome-ignore lint/plugin: runtime contract boundary for parsed JSON — planner-emitted scenario collection; only `scenarios[]` is read.
+          const parsed = JSON.parse(readFileSync(join(dir, f), 'utf8')) as {
+            scenarios?: unknown[];
+          };
+          return { file: f, scenarios: parsed.scenarios ?? [] };
+        });
+    }
+    function isRecord(v: unknown): v is Record<string, unknown> {
+      return typeof v === 'object' && v !== null && !Array.isArray(v);
+    }
+
+    // Class-scoped: a positive step must never assert a success status the
+    // spec does not document for its operation. Before #843 the planner only
+    // recognised 200/201/204, so every operation answering only 202 Accepted
+    // (restore, takeRuntimeBackup, triggerClusterRebalance, …) asserted 200.
+    it('every non-error step expects a status its operation documents (class-scoped)', () => {
+      // biome-ignore lint/plugin: runtime contract boundary for parsed JSON — bundled OpenAPI spec; only paths/methods/responses are read.
+      const spec = JSON.parse(readFileSync(BUNDLED_SPEC_PATH, 'utf8')) as {
+        paths: Record<
+          string,
+          Record<string, { operationId?: string; responses?: Record<string, unknown> }>
+        >;
+      };
+      const declared = new Map<string, Set<string>>();
+      for (const item of Object.values(spec.paths)) {
+        for (const op of Object.values(item)) {
+          if (isRecord(op) && typeof op.operationId === 'string') {
+            declared.set(op.operationId, new Set(Object.keys(op.responses ?? {})));
+          }
+        }
+      }
+      const offenders: string[] = [];
+      let checked = 0;
+      for (const dir of [FEATURE_SCENARIOS_DIR, VARIANT_SCENARIOS_DIR]) {
+        for (const { file, scenarios } of readScenarioFiles(dir)) {
+          for (const s of scenarios) {
+            if (!isRecord(s) || !Array.isArray(s.requestPlan)) continue;
+            const errorScenario = isRecord(s.expectedResult) && s.expectedResult.kind === 'error';
+            const plan = s.requestPlan.filter(isRecord);
+            const finalIndex =
+              typeof s.finalStepIndex === 'number' ? s.finalStepIndex : plan.length - 1;
+            plan.forEach((step, i) => {
+              // The final step of an error scenario asserts the error code, and a
+              // conflict replay after it asserts 409; both are out of scope here.
+              if (errorScenario && i >= finalIndex) return;
+              if (i > finalIndex) return;
+              const opId = String(step.operationId);
+              const status = isRecord(step.expect) ? String(step.expect.status) : '?';
+              const codes = declared.get(opId);
+              if (!codes) return;
+              checked++;
+              if (!codes.has(status)) {
+                offenders.push(
+                  `${file} ${String(s.id)} step ${i} ${opId}: expects ${status}, spec declares ${[...codes].join(',')}`,
+                );
+              }
+            });
+          }
+        }
+      }
+      expect(checked).toBeGreaterThan(0);
+      expect(
+        offenders,
+        'The planner picks the first declared 2xx (path-analyser/src/extractSchemas.ts).',
+      ).toEqual([]);
+    });
+
+    // Class-scoped: every operation with a required query parameter either
+    // sends it in its positive test or is suppressed from the positive suite.
+    // Before #843 the positive emitter sent no query params at all, so
+    // changeClusterMode went out without `mode` and getUsageMetrics without
+    // its time window, each a guaranteed 400.
+    it("every emitted positive test sends its operation's required query params (class-scoped)", () => {
+      // biome-ignore lint/plugin: runtime contract boundary for parsed JSON — extractor-emitted dependency graph; only operations[].parameters is read.
+      const graph = JSON.parse(readFileSync(GRAPH_PATH, 'utf8')) as {
+        operations: {
+          operationId: string;
+          parameters?: { name?: string; location?: string; required?: boolean }[];
+        }[];
+      };
+      const suppressed = loadExplicitlySuppressedOpIds();
+      const offenders: string[] = [];
+      let checked = 0;
+      for (const op of graph.operations) {
+        const opId = op.operationId;
+        const required = (op.parameters ?? [])
+          .filter((p) => p.location === 'query' && p.required === true)
+          .map((p) => String(p.name));
+        if (required.length === 0 || suppressed.has(opId)) continue;
+        const specFile = join(GENERATED_TESTS_DIR, `${opId}.feature.spec.ts`);
+        if (!existsSync(specFile)) {
+          offenders.push(`${opId}: no feature spec emitted`);
+          continue;
+        }
+        checked++;
+        const src = readFileSync(specFile, 'utf8');
+        if (!src.includes('new URLSearchParams(')) {
+          offenders.push(`${opId}: no query string in ${basename(specFile)}`);
+          continue;
+        }
+        for (const name of required) {
+          if (!new RegExp(`["']?${name}["']?:`).test(src))
+            offenders.push(`${opId}: query param ${name} not sent`);
+        }
+      }
+      expect(
+        checked,
+        'No unsuppressed operation with a required query param; the spec still has some.',
+      ).toBeGreaterThan(0);
+      expect(offenders).toEqual([]);
+    });
+  },
+);
+
+describeForThisConfig('config invariants: request-defaults queryParameters (#854 review)', () => {
+  // Class-scoped: every request-defaults.json `queryParameters` entry must
+  // name an operation in the spec and one of its REQUIRED query params. The
+  // planner ignores a stale entry with a warning instead of stopping (the
+  // nightlies plan against the latest upstream spec), so this pinned check
+  // is what catches a typo in PR CI and upstream drift in the daily
+  // spec-bump check.
+  it('every queryParameters entry names an operation and one of its required query params', () => {
+    const configPath = join(REPO_ROOT, 'configs', CONFIG_NAME, 'request-defaults.json');
+    // biome-ignore lint/plugin: runtime contract boundary for parsed JSON — per-config request defaults; only `queryParameters` is read.
+    const config = JSON.parse(readFileSync(configPath, 'utf8')) as {
+      queryParameters?: Record<string, Record<string, unknown>>;
+    };
+    const graphPath = join(getGraphDir(REPO_ROOT), 'operation-dependency-graph.json');
+    // biome-ignore lint/plugin: runtime contract boundary for parsed JSON — extractor-emitted dependency graph; only operations[].parameters is read.
+    const graph = JSON.parse(readFileSync(graphPath, 'utf8')) as {
+      operations: {
+        operationId: string;
+        parameters?: { name?: string; location?: string; required?: boolean }[];
+      }[];
+    };
+    const requiredByOp = new Map(
+      graph.operations.map((op) => [
+        op.operationId,
+        new Set(
+          (op.parameters ?? [])
+            .filter((p) => p.location === 'query' && p.required === true)
+            .map((p) => String(p.name)),
+        ),
+      ]),
+    );
+    const offenders: string[] = [];
+    for (const [opId, params] of Object.entries(config.queryParameters ?? {})) {
+      const required = requiredByOp.get(opId);
+      if (!required) {
+        offenders.push(`${opId}: no such operation in the spec`);
+        continue;
+      }
+      for (const name of Object.keys(params)) {
+        if (!required.has(name)) offenders.push(`${opId}.${name}: not a required query param`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});
