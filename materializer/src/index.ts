@@ -760,9 +760,12 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
     // EmissionFailures).
     const emissionFailures = new EmissionFailures();
     for (const f of files) {
+      // The suite this file emits, for the missing-query-value report.
+      let suite: string | undefined;
       try {
         const content = await fs.readFile(path.join(featureDir, f), 'utf8');
         const parsed = parseScenarioCollection(content);
+        suite = parsed.endpoint?.operationId;
         if (!parsed.endpoint?.operationId) continue;
         if (
           coverage.suppressedOpIds.has(parsed.endpoint.operationId) ||
@@ -775,7 +778,7 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
         emittedFeatureOpIds.add(parsed.endpoint.operationId);
         count++;
       } catch (e) {
-        emissionFailures.record(f, 'feature', e);
+        emissionFailures.record(f, 'feature', e, suite);
       }
     }
     // Issue #105: also materialise optional sub-shape variant scenarios
@@ -795,9 +798,11 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
       }
     }
     for (const f of variantFiles) {
+      let suite: string | undefined;
       try {
         const content = await fs.readFile(path.join(variantDir, f), 'utf8');
         const parsed = parseScenarioCollection(content);
+        suite = parsed.endpoint?.operationId;
         if (!parsed.endpoint?.operationId) continue;
         // Explicit positive-suppress removes the op's feature AND variant specs
         // (a suppressed op is out of scope / can't pass). Template-derived
@@ -808,7 +813,7 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
         await writeEmitted(emitter, parsed, buildCtx(parsed.endpoint.operationId, 'variant'));
         variantCount++;
       } catch (e) {
-        emissionFailures.record(f, 'variant', e);
+        emissionFailures.record(f, 'variant', e, suite);
       }
     }
     // Template-derived suites (Lift 22 / #270; extended in #280 with
@@ -848,7 +853,8 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
           globalContextSeeds: seedsArg,
           clientMintedFixtures: readClientMintedFixtures(emitterConfig),
           validatedRoutes,
-          onError: (f, e) => emissionFailures.record(f, 'template', e),
+          // Template scenario files are named after their subject.
+          onError: (f, e) => emissionFailures.record(f, 'template', e, f.replace(/\.json$/, '')),
         });
         lifecycleCount += written.length;
       }

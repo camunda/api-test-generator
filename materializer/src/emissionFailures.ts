@@ -3,6 +3,9 @@ import { MissingQueryParamsError } from './playwright/stepRenderer.js';
 export interface SkippedForMissingQueryParams {
   file: string;
   kind: 'feature' | 'variant' | 'template';
+  /** The suite that was skipped: the endpoint operation, or the template subject. */
+  suite: string;
+  /** The operation whose step lacks the value; a prerequisite when it differs from `suite`. */
   operationId: string;
   params: readonly string[];
 }
@@ -25,15 +28,34 @@ export interface SkippedForMissingQueryParams {
 export class EmissionFailures {
   private readonly skipped: SkippedForMissingQueryParams[] = [];
 
-  record(file: string, kind: 'feature' | 'variant' | 'template', error: unknown): void {
+  /**
+   * `suite` names what the file emits (the endpoint operation, or the
+   * template subject). A step lacking a value may be a prerequisite in that
+   * endpoint's chain: the endpoint's suite is what is skipped, so it is named,
+   * with the prerequisite as the cause (#854 review). Falls back to the
+   * failing operation when the file could not be parsed far enough to know.
+   */
+  record(
+    file: string,
+    kind: 'feature' | 'variant' | 'template',
+    error: unknown,
+    suite?: string,
+  ): void {
     const msg = error instanceof Error ? error.message : String(error);
     if (error instanceof MissingQueryParamsError) {
-      this.skipped.push({ file, kind, operationId: error.operationId, params: error.params });
-      console.warn(
-        `⚠ Skipping ${kind} suite (required query parameter without a value):`,
+      const owner = suite ?? error.operationId;
+      this.skipped.push({
         file,
-        msg,
-      );
+        kind,
+        suite: owner,
+        operationId: error.operationId,
+        params: error.params,
+      });
+      const prefix =
+        owner === error.operationId
+          ? `⚠ Skipping ${kind} suite ${owner} (required query parameter without a value):`
+          : `⚠ Skipping ${kind} suite ${owner}: its step ${error.operationId} has no value for required query parameter(s) ${error.params.join(', ')}:`;
+      console.warn(prefix, file, msg);
       return;
     }
     const prefix = {
@@ -51,8 +73,10 @@ export class EmissionFailures {
   /** One warning after all emission (feature, variant, template) listing every suite skipped for a missing query value. */
   reportSummary(): void {
     if (this.skipped.length === 0) return;
-    const lines = this.skipped.map(
-      (s) => `  - ${s.operationId} (${s.kind}): ${s.params.join(', ')}`,
+    const lines = this.skipped.map((s) =>
+      s.suite === s.operationId
+        ? `  - ${s.suite} (${s.kind}): lacks ${s.params.join(', ')}`
+        : `  - ${s.suite} (${s.kind}): step ${s.operationId} lacks ${s.params.join(', ')}`,
     );
     console.warn(
       `⚠ ${this.skipped.length} positive suite(s) skipped: required query parameter without a value. ` +

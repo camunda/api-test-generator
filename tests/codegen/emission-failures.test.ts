@@ -43,6 +43,7 @@ describe('EmissionFailures', () => {
       'get--thing-scenarios.json',
       'feature',
       new MissingQueryParamsError('getThing', ['id']),
+      'getThing',
     );
     expect(warn).toHaveBeenCalledTimes(1);
     const [prefix, file, msg] = warn.mock.calls[0];
@@ -54,17 +55,30 @@ describe('EmissionFailures', () => {
   it('summarises every skipped operation after the loops, and never throws', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const failures = new EmissionFailures();
-    failures.record('a-scenarios.json', 'feature', new MissingQueryParamsError('getThing', ['id']));
+    failures.record(
+      'a-scenarios.json',
+      'feature',
+      new MissingQueryParamsError('getThing', ['id']),
+      'getThing',
+    );
     failures.record(
       'b-scenarios.json',
       'variant',
       new MissingQueryParamsError('getOther', ['from', 'to']),
+      'getOther',
     );
     expect(failures.skippedForMissingQueryParams()).toEqual([
-      { file: 'a-scenarios.json', kind: 'feature', operationId: 'getThing', params: ['id'] },
+      {
+        file: 'a-scenarios.json',
+        kind: 'feature',
+        suite: 'getThing',
+        operationId: 'getThing',
+        params: ['id'],
+      },
       {
         file: 'b-scenarios.json',
         kind: 'variant',
+        suite: 'getOther',
         operationId: 'getOther',
         params: ['from', 'to'],
       },
@@ -77,6 +91,44 @@ describe('EmissionFailures', () => {
     );
   });
 
+  // A prerequisite step in another endpoint's chain can lack the value: the
+  // suite that is skipped belongs to that endpoint, so the report must name
+  // the endpoint, with the prerequisite as the cause (#854 review).
+  it('names the skipped endpoint, with the prerequisite as the cause', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const failures = new EmissionFailures();
+    failures.record(
+      'post--widgets--deletion-scenarios.json',
+      'feature',
+      new MissingQueryParamsError('getWidgetStats', ['from']),
+      'deleteWidget',
+    );
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(
+      /Skipping feature suite deleteWidget: its step getWidgetStats has no value for required query parameter\(s\) from/,
+    );
+    expect(failures.skippedForMissingQueryParams()).toEqual([
+      {
+        file: 'post--widgets--deletion-scenarios.json',
+        kind: 'feature',
+        suite: 'deleteWidget',
+        operationId: 'getWidgetStats',
+        params: ['from'],
+      },
+    ]);
+    warn.mockClear();
+    failures.reportSummary();
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(
+      /- deleteWidget \(feature\): step getWidgetStats lacks from/,
+    );
+  });
+
+  it('falls back to the operation when the suite name is unknown (unparseable file)', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const failures = new EmissionFailures();
+    failures.record('x-scenarios.json', 'feature', new MissingQueryParamsError('getThing', ['id']));
+    expect(failures.skippedForMissingQueryParams()[0]?.suite).toBe('getThing');
+  });
+
   it('prints no summary when nothing was skipped for a missing query value', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const failures = new EmissionFailures();
@@ -87,7 +139,12 @@ describe('EmissionFailures', () => {
   it('reports a lifecycle template skipped for a missing query value too', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const failures = new EmissionFailures();
-    failures.record('Group.json', 'template', new MissingQueryParamsError('getGroup', ['view']));
+    failures.record(
+      'Group.json',
+      'template',
+      new MissingQueryParamsError('getGroup', ['view']),
+      'Group',
+    );
     failures.record('User.json', 'template', new Error('bad template JSON'));
     expect(String(warn.mock.calls[0]?.[0])).toContain('Skipping template suite');
     expect(warn).toHaveBeenCalledWith(
@@ -96,7 +153,13 @@ describe('EmissionFailures', () => {
       'bad template JSON',
     );
     expect(failures.skippedForMissingQueryParams()).toEqual([
-      { file: 'Group.json', kind: 'template', operationId: 'getGroup', params: ['view'] },
+      {
+        file: 'Group.json',
+        kind: 'template',
+        suite: 'Group',
+        operationId: 'getGroup',
+        params: ['view'],
+      },
     ]);
   });
 
