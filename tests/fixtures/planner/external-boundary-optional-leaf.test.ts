@@ -13,9 +13,21 @@ import { describe, expect, it } from 'vitest';
 import { generateOptionalSubShapeVariants } from '../../../path-analyser/src/scenarioGenerator.ts';
 import type { OperationGraph } from '../../../path-analyser/src/types.ts';
 
-function makeGraph(externalEntityIdentifiers?: Set<string>): OperationGraph {
+function makeGraph(externalEntityIdentifiers?: Set<string>, withEcho = false): OperationGraph {
   return {
     operations: {
+      // Echoes environmentKey in its response without owning it (provider: false).
+      ...(withEcho
+        ? {
+            getThing: {
+              operationId: 'getThing',
+              method: 'GET',
+              path: '/things/current',
+              requires: { required: [], optional: [] },
+              produces: [],
+            },
+          }
+        : {}),
       createThing: {
         operationId: 'createThing',
         method: 'POST',
@@ -31,6 +43,7 @@ function makeGraph(externalEntityIdentifiers?: Set<string>): OperationGraph {
       },
     },
     producersByType: {},
+    responseProducersByType: withEcho ? { EnvironmentKey: ['getThing'] } : undefined,
     externalEntityIdentifiers,
   };
 }
@@ -39,6 +52,15 @@ describe('planner contracts: optional externalBoundary sub-shape leaf', () => {
   it('emits no variant with a placeholder for an external-entity identifier', () => {
     const variants = generateOptionalSubShapeVariants(
       makeGraph(new Set(['EnvironmentKey'])),
+      'createThing',
+      { maxVariantsPerEndpoint: 10 },
+    );
+    expect(variants.scenarios).toEqual([]);
+  });
+
+  it('does not chain from a response that only echoes the identifier', () => {
+    const variants = generateOptionalSubShapeVariants(
+      makeGraph(new Set(['EnvironmentKey']), true),
       'createThing',
       { maxVariantsPerEndpoint: 10 },
     );

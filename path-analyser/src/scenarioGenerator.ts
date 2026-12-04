@@ -2243,9 +2243,15 @@ export function generateOptionalSubShapeVariants(
       // source. Class-scoped by construction: it covers every
       // clientMintedAttribute semantic (Tag, BusinessId, HistoryItemId,
       // LoopIterationId) and any future one, not just `Tag`.
-      const leafIsClientMinted = classifySemantic(leaf.semantic, graph) === 'clientMintedAttribute';
+      //
+      // An `externalBoundary` leaf skips the chain for the same reason: an
+      // authoritative producer would classify it `producerBound`, so its
+      // candidates are only echoes. The fallback then skips the variant.
+      const leafClass = classifySemantic(leaf.semantic, graph);
+      const leafSkipsChain =
+        leafClass === 'clientMintedAttribute' || leafClass === 'externalBoundary';
       const producerChain =
-        producerCandidates.length && !leafIsClientMinted
+        producerCandidates.length && !leafSkipsChain
           ? tryProducerChainVariant({
               graph,
               endpoint,
