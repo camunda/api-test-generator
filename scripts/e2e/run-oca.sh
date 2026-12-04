@@ -310,6 +310,12 @@ merge_into() { # base delta — fold an end-of-run report into the suite's repor
   fi
 }
 
+profile_has_recovering_tests() { # profile — whether its suite has tests of the `recovering` operations
+  local ops_re
+  ops_re="$(printf '%s' "$RECOVERING_OPS_CSV" | tr ',' '|')"
+  grep -qsE "operationId: '(${ops_re})'" "$RV_DIR/$1"/*.spec.ts
+}
+
 run_positive_op() { # operationId [extra env…]
   local op="$1"; shift
   local base="$ABS_OUT/pw-positive" sfx="-end-$op"
@@ -373,6 +379,12 @@ end_of_run() {
 
   echo "── end of run: recovery-mode checks ─────"
   for p in $RV_PROFILES; do
+    # e.g. OCA's rbac profile holds only read-side deny tests: nothing to run
+    # here, and a pass with no matching test would fail on "No tests found".
+    if ! profile_has_recovering_tests "$p"; then
+      echo "  – $p: no tests of the recovery-mode operations; skipped"
+      continue
+    fi
     if step run; then
       run_rv "$p" "-end"
       if step curl; then
