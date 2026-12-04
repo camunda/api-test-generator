@@ -23,7 +23,43 @@ export function buildBaseUrl(useRoot = false): string {
   return process.env.API_BASE_URL || 'http://localhost:8080/v2';
 }
 
-export async function authHeaders(): Promise<Record<string, string>> {
+let clusterAdminPartialCredsWarned = false;
+
+/**
+ * Basic header for the cluster-admin credential chain (`/cluster/v2/*`,
+ * #544): a separate credential set that rejects the regular admin
+ * credentials and ignores the unprotected-API toggle. Sent only when both
+ * `CLUSTER_ADMIN_BASIC_AUTH_USER` and `_PASSWORD` are set; a partial
+ * credential is ignored with a one-time warning, matching the
+ * request-validation suite's `clusterAdminAuthHeaders()`.
+ */
+function clusterAdminAuthHeaders(): Record<string, string> {
+  const username = process.env.CLUSTER_ADMIN_BASIC_AUTH_USER || undefined;
+  const password = process.env.CLUSTER_ADMIN_BASIC_AUTH_PASSWORD || undefined;
+  if (username && password) {
+    return {
+      Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`,
+    };
+  }
+  if ((username || password) && !clusterAdminPartialCredsWarned) {
+    clusterAdminPartialCredsWarned = true;
+    console.warn(
+      '[auth] Only one of CLUSTER_ADMIN_BASIC_AUTH_USER / CLUSTER_ADMIN_BASIC_AUTH_PASSWORD is set — Basic auth requires both. The partial credential is ignored.',
+    );
+  }
+  return {};
+}
+
+/**
+ * `clusterAdmin: true` selects the cluster-admin credential set; the emitter
+ * passes it for every request on the cluster-admin base (see
+ * `authHeadersCall` in the materializer's stepRenderer). The regular
+ * `BEARER_TOKEN` is never sent to that chain.
+ */
+export async function authHeaders(
+  options: { clusterAdmin?: boolean } = {},
+): Promise<Record<string, string>> {
+  if (options.clusterAdmin) return clusterAdminAuthHeaders();
   // Do not set Content-Type here; request options (data vs multipart) will determine it.
   const bearer = process.env.BEARER_TOKEN;
   if (bearer) return { Authorization: `Bearer ${bearer}` };

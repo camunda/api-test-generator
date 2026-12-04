@@ -18,6 +18,8 @@
 #   CORE_URL=http://localhost:8080   CONFIG=camunda-oca
 #   OCA_USER=demo  OCA_PASS=demo      (Basic auth; empty → unauthenticated)
 #   BEARER_TOKEN=…                    (used by the positive suite if set)
+#   CLUSTER_ADMIN_BASIC_AUTH_USER=cluster-operator  CLUSTER_ADMIN_BASIC_AUTH_PASSWORD=cluster-secret
+#                                     (cluster-admin chain for /cluster/v2/*; empty → none)
 #   RV_PROFILES="unsecured"           STEPS="generate run curl"  SKIP_POSITIVE=1
 #   E2E_SOFT=1  (don't exit non-zero when the curl oracle finds mismatches)
 set -euo pipefail
@@ -65,14 +67,21 @@ DENY_HEADER=""
 if [ -n "$DENY_USER" ] && [ -n "$DENY_PASS" ]; then
   DENY_HEADER="Authorization: Basic $(b64 "$DENY_USER" "$DENY_PASS")"
 fi
-# Cluster-admin Basic header for independentAuthGate (cluster-admin) scenarios
-# under independentAuthGateMode: 'available' — mirrors env.ts's
-# clusterAdminAuthHeaders()/clusterAdminJsonHeaders() precedence. Empty by
-# default (no such credential set exists yet); curl-compare skips those
-# scenarios rather than false-mismatching when this is unset.
+# Cluster-admin credentials for the /cluster/v2/* operations (#544): a separate
+# Basic chain that rejects the regular demo user. Defaults match the user
+# docker/docker-compose.yml provisions (CAMUNDA_SECURITY_CLUSTERADMIN_BASIC_USERS_0_*);
+# keep the two in sync. `-` (not `:-`): an explicit empty override stays empty,
+# so the suites send no cluster-admin header and curl-compare skips those
+# scenarios. Both suites read the pair (positive: authHeaders({ clusterAdmin:
+# true }); request-validation: clusterAdminAuthHeaders()), and the header below
+# mirrors their precedence for curl-compare.
+CLUSTER_ADMIN_USER="${CLUSTER_ADMIN_BASIC_AUTH_USER-cluster-operator}"
+CLUSTER_ADMIN_PASS="${CLUSTER_ADMIN_BASIC_AUTH_PASSWORD-cluster-secret}"
 CLUSTER_ADMIN_HEADER=""
-if [ -n "${CLUSTER_ADMIN_BASIC_AUTH_USER:-}" ] && [ -n "${CLUSTER_ADMIN_BASIC_AUTH_PASSWORD:-}" ]; then
-  CLUSTER_ADMIN_HEADER="Authorization: Basic $(b64 "$CLUSTER_ADMIN_BASIC_AUTH_USER" "$CLUSTER_ADMIN_BASIC_AUTH_PASSWORD")"
+CLUSTER_ADMIN_ENV=()
+if [ -n "$CLUSTER_ADMIN_USER" ] && [ -n "$CLUSTER_ADMIN_PASS" ]; then
+  CLUSTER_ADMIN_HEADER="Authorization: Basic $(b64 "$CLUSTER_ADMIN_USER" "$CLUSTER_ADMIN_PASS")"
+  CLUSTER_ADMIN_ENV=(CLUSTER_ADMIN_BASIC_AUTH_USER="$CLUSTER_ADMIN_USER" CLUSTER_ADMIN_BASIC_AUTH_PASSWORD="$CLUSTER_ADMIN_PASS")
 fi
 
 echo "▶ config=$CONFIG  api=$CORE_URL  steps='$STEPS'  rv-profiles='$RV_PROFILES'  auth=$([ -n "$ADMIN_HEADER" ] && echo yes || echo no)"
@@ -112,6 +121,7 @@ if step run && [ -z "${SKIP_POSITIVE:-}" ]; then
   if [ -n "${BEARER_TOKEN:-}" ]; then
     pos_env+=(BEARER_TOKEN="$BEARER_TOKEN")
   fi
+  pos_env+=(${CLUSTER_ADMIN_ENV[@]+"${CLUSTER_ADMIN_ENV[@]}"})
   if env "${pos_env[@]}" npx playwright test -c path-analyser/playwright.config.ts 2>"$pos_err"; then
     echo "  ✓ Playwright passed: positive"
   else
@@ -159,6 +169,7 @@ run_rv() { # profile
   if env CORE_APPLICATION_URL="$CORE_URL" RV_PROFILE="$p" CONFIG="$CONFIG" \
     RV_FIXTURE_ENV_FILE="$rv_fixture_env_file" \
     ${basic[@]+"${basic[@]}"} \
+    ${CLUSTER_ADMIN_ENV[@]+"${CLUSTER_ADMIN_ENV[@]}"} \
     PLAYWRIGHT_JSON_OUTPUT_FILE="$ABS_OUT/pw-$p.json" \
     PLAYWRIGHT_HTML_OUTPUT_DIR="$ABS_OUT/pw-$p" \
     PLAYWRIGHT_JUNIT_OUTPUT_FILE="$ABS_OUT/pw-$p.junit.xml" \

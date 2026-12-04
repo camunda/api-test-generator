@@ -8897,6 +8897,73 @@ describeForThisConfig(
           `Offenders: ${JSON.stringify(offenders.slice(0, 10))}${offenders.length > 10 ? ` (and ${offenders.length - 10} more)` : ''}`,
       ).toEqual([]);
     });
+
+    // #544: operations whose path item overrides `servers` (the cluster-admin
+    // `/cluster/v2/*` operations) sit behind a separate Basic credential chain
+    // that rejects the regular admin credentials. An emitted test that targets
+    // the API root (`buildBaseUrl(true)`) must therefore authenticate every
+    // request with the cluster-admin set, and a test on the default `/v2` base
+    // must never send it. Scoped to every emitted test, not to one operation,
+    // so a new header call site that forgets the choice fails here.
+    it('every positive test on the cluster-admin base sends cluster-admin auth, and no other test does (class-scoped, #544)', () => {
+      const playwrightDir = getPlaywrightSuiteDir(REPO_ROOT);
+      if (!existsSync(playwrightDir)) {
+        throw new Error(
+          `Playwright suite directory not found at ${playwrightDir}. Run 'npm run pipeline' first.`,
+        );
+      }
+      const specFiles: string[] = [];
+      const walk = (dir: string): void => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          const full = join(dir, entry.name);
+          if (entry.isDirectory()) walk(full);
+          else if (entry.isFile() && entry.name.endsWith('.spec.ts')) specFiles.push(full);
+        }
+      };
+      walk(playwrightDir);
+      const CLUSTER_ADMIN_CALL = 'authHeaders({ clusterAdmin: true })';
+      const offenders: string[] = [];
+      let clusterAdminTests = 0;
+      for (const file of specFiles) {
+        // One emitted test hoists exactly one `baseUrl` for all of its steps
+        // (resolveScenarioServerOverride), so a test block is the unit.
+        const blocks = readFileSync(file, 'utf8')
+          .split(/\n\s*test\(/)
+          .slice(1);
+        for (const block of blocks) {
+          const title = block.slice(0, block.indexOf(',')).trim();
+          const usesRoot = block.includes('buildBaseUrl(true)');
+          const calls = block.match(/authHeaders\([^)]*\)/g) ?? [];
+          if (usesRoot) {
+            clusterAdminTests++;
+            if (calls.length === 0) {
+              offenders.push(`${relative(REPO_ROOT, file)} ${title}: no auth header call at all`);
+            }
+            for (const c of calls) {
+              if (c !== CLUSTER_ADMIN_CALL) {
+                offenders.push(
+                  `${relative(REPO_ROOT, file)} ${title}: ${c} on the cluster-admin base`,
+                );
+              }
+            }
+          } else {
+            for (const c of calls) {
+              if (c.includes('clusterAdmin')) {
+                offenders.push(`${relative(REPO_ROOT, file)} ${title}: ${c} on the /v2 base`);
+              }
+            }
+          }
+        }
+      }
+      expect(
+        clusterAdminTests,
+        'No emitted positive test targets the cluster-admin base (buildBaseUrl(true)); the spec still has /cluster/v2/* operations, so the emitter or the server-override plumbing regressed.',
+      ).toBeGreaterThan(0);
+      expect(
+        offenders,
+        'Auth header choice must follow the server override: see authHeadersCall in materializer/src/playwright/stepRenderer.ts.',
+      ).toEqual([]);
+    });
   },
 );
 

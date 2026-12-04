@@ -12,6 +12,14 @@
     {
       "operationId": "answerProbe",
       "reason": "Probe API (alpha) is work in progress and under active development; tests are skipped until it stabilises."
+    },
+    {
+      "operationId": "pauseClusterExporting",
+      "reason": "With the cluster-admin credentials (#544) this test succeeds and pauses exporting on the cluster the whole suite shares, so search-based tests running after it in parallel see no new data. It moves to the end-of-run phase of #843 (pause, then resume), which removes this suppression."
+    },
+    {
+      "operationId": "resumeClusterExporting",
+      "reason": "Paired with pauseClusterExporting: both run together in the end-of-run phase of #843, which removes this suppression."
     }
   ]
 }
