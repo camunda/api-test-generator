@@ -8,6 +8,7 @@ import type {
 } from 'path-analyser/types';
 import { computeUniqueBindings, emitCtxSeeding } from './ctxSeeding.js';
 import {
+  authHeadersCall,
   buildUrlExpression,
   escapeQuotes,
   reindent,
@@ -828,7 +829,7 @@ function appendObserveByIdStatusStep(
 
   lines.push(`    await test.step('${escapeQuotes(label)}', async () => {`);
   lines.push(`      const url = baseUrl + ${urlExpr};`);
-  lines.push(`      const headers = await authHeaders();`);
+  lines.push(`      const headers = await ${authHeadersCall(step.requestPlan.serverOverride)};`);
   if (wrap) {
     lines.push(`      const ${respVar} = await awaitEventually(`);
     lines.push(`        async () => request.${method}(url, { headers }),`);
@@ -1226,7 +1227,7 @@ function appendObserveFieldEqualsStep(
   lines.push(`    await test.step('${escapeQuotes(label)}', async () => {`);
   if (isEC) {
     lines.push(`      const url = baseUrl + ${urlExpr};`);
-    lines.push(`      const headers = await authHeaders();`);
+    lines.push(`      const headers = await ${authHeadersCall(step.requestPlan.serverOverride)};`);
     lines.push(`      const ${respVar} = await awaitEventually(`);
     lines.push(`        async () => request.${method}(url, { headers }),`);
     lines.push(`        {`);
@@ -1417,7 +1418,7 @@ function appendObserveStateEqualsStep(
   lines.push(`    await test.step('${escapeQuotes(label)}', async () => {`);
   if (isEC) {
     lines.push(`      const url = baseUrl + ${urlExpr};`);
-    lines.push(`      const headers = await authHeaders();`);
+    lines.push(`      const headers = await ${authHeadersCall(step.requestPlan.serverOverride)};`);
     lines.push(`      const ${respVar} = await awaitEventually(`);
     lines.push(`        async () => request.${method}(url, { headers }),`);
     lines.push(`        {`);

@@ -1,6 +1,7 @@
 {
-  "$comment": "Per-config request-validation settings for camunda-oca. The Camunda 8 Orchestration Cluster API parser accepts string-enum values case-insensitively (camunda/camunda#52409), so case-only mutations would be false 400 expectations. See api-test-generator#129. pathResourceFixtures: map each path-param name to the env var holding a REAL key the suite global-setup creates before tests run (mirrors camunda-hub's #352 mechanism); wherever the generator would emit a filler ('1' or 'x') for one of these names AS A PATH PARAM, it emits `process.env[<ENV>] || '<filler>'` instead. userTaskKey/elementInstanceKey/jobKey have no create endpoint of their own — they only exist once a deployed process's instance reaches a user task / active element / pending job, so a filler always 404s before the body/param validation the scenario targets is ever reached. The unsecured/secured global-setup branch (request-validation/templates/support/global-setup.ts) deploys fixtures/bpmn/user-task.bpmn and fixtures/bpmn/service-task.bpmn, starts an instance of each, and discovers the real keys via user-tasks/search and jobs/activation. processInstanceKey is included too even though it has a direct producer (createProcessInstance) because searchProcessInstanceIncidents needs the same real, running instance. Deliberately path-only (pathResourceFixtures), NOT the base resourceFixtures map: generate.ts (#427) treats every resourceFixtures KEY name as an authz-resolved field and drops ALL matching body-type-mismatch scenarios for it — correct for Hub's authz-gated body fields, but wrong here, since these same names also appear as ordinary search-filter body fields (e.g. searchJobs' filter.jobKey/filter.processInstanceKey) whose type-mismatch coverage doesn't depend on the value being real. Putting them in resourceFixtures instead of pathResourceFixtures would silently drop that unrelated body coverage.",
+  "$comment": "Per-config request-validation settings for camunda-oca. The Camunda 8 Orchestration Cluster API parser accepts string-enum values case-insensitively (camunda/camunda#52409), so case-only mutations would be false 400 expectations. See api-test-generator#129. pathResourceFixtures: map each path-param name to the env var holding a REAL key the suite global-setup creates before tests run (mirrors camunda-hub's #352 mechanism); wherever the generator would emit a filler ('1' or 'x') for one of these names AS A PATH PARAM, it emits `process.env[<ENV>] || '<filler>'` instead. userTaskKey/elementInstanceKey/jobKey have no create endpoint of their own — they only exist once a deployed process's instance reaches a user task / active element / pending job, so a filler always 404s before the body/param validation the scenario targets is ever reached. The unsecured/secured global-setup branch (request-validation/templates/support/global-setup.ts) deploys fixtures/bpmn/user-task.bpmn and fixtures/bpmn/service-task.bpmn, starts an instance of each, and discovers the real keys via user-tasks/search and jobs/activation. processInstanceKey is included too even though it has a direct producer (createProcessInstance) because searchProcessInstanceIncidents needs the same real, running instance. Deliberately path-only (pathResourceFixtures), NOT the base resourceFixtures map: generate.ts (#427) treats every resourceFixtures KEY name as an authz-resolved field and drops ALL matching body-type-mismatch scenarios for it — correct for Hub's authz-gated body fields, but wrong here, since these same names also appear as ordinary search-filter body fields (e.g. searchJobs' filter.jobKey/filter.processInstanceKey) whose type-mismatch coverage doesn't depend on the value being real. Putting them in resourceFixtures instead of pathResourceFixtures would silently drop that unrelated body coverage. independentAuthGateMode=available: the compose stack provisions a cluster-admin Basic user (docker/docker-compose.yml) and run-oca.sh exports it as CLUSTER_ADMIN_BASIC_AUTH_*, so the /cluster/v2/* operations get full negative coverage rendered with that credential set instead of 401-only coverage (#544).",
   "enumCaseInsensitive": true,
+  "independentAuthGateMode": "available",
   "pathResourceFixtures": {
     "processInstanceKey": "RV_FIXTURE_PROCESS_INSTANCE_KEY",
     "userTaskKey": "RV_FIXTURE_USER_TASK_KEY",
@@ -1329,12 +1330,34 @@
       "reason": "Documented in the spec as available only when secondary storage is Elasticsearch or OpenSearch (declared 403 otherwise). This config's standard/CI run uses RDBMS (docker/docker-compose.yml: CAMUNDA_DATA_SECONDARY_STORAGE_TYPE=rdbms), so every request to takeHistoryBackup 403s before reaching body/param validation for these scenario kinds. auth-absent/auth-invalid are deliberately NOT excluded: Spring Security's auth filter enforces authentication before this operation's business logic (including the RDBMS/ES-OS backend check) ever runs, so those two kinds still correctly assert 401 and are unaffected by this gap (confirmed: they pass in a live run). Not a product bug: revisit only if this suite is run against an ES/OS backend, or once a backend-conditional generation mechanism exists (tracked separately, api-test-generator#605)."
     },
     {
+      "operationId": "takeHistoryBackupAsClusterAdmin",
+      "scenarioKinds": [
+        "additional-prop-general",
+        "body-top-type-mismatch",
+        "constraint-violation",
+        "explicit-null-required",
+        "malformed-json-body",
+        "missing-body",
+        "missing-required",
+        "type-mismatch"
+      ],
+      "reason": "Documented in the spec as available only when secondary storage is Elasticsearch or OpenSearch (declared 403 otherwise). This config's standard/CI run uses RDBMS (docker/docker-compose.yml: CAMUNDA_DATA_SECONDARY_STORAGE_TYPE=rdbms), so every request to takeHistoryBackupAsClusterAdmin 403s before reaching body/param validation for these scenario kinds. auth-absent/auth-invalid are deliberately NOT excluded: Spring Security's auth filter enforces authentication before this operation's business logic (including the RDBMS/ES-OS backend check) ever runs, so those two kinds still correctly assert 401 and are unaffected by this gap (confirmed: they pass in a live run). Not a product bug: revisit only if this suite is run against an ES/OS backend, or once a backend-conditional generation mechanism exists (tracked separately, api-test-generator#605). Same gate as its /v2 twin takeHistoryBackup; reachable only since the cluster-admin credentials made these scenarios generate (independentAuthGateMode=available, #544)."
+    },
+    {
       "operationId": "listHistoryBackups",
       "scenarioKinds": [
         "param-constraint-violation",
         "param-type-mismatch"
       ],
       "reason": "Documented in the spec as available only when secondary storage is Elasticsearch or OpenSearch (declared 403 otherwise). This config's standard/CI run uses RDBMS (docker/docker-compose.yml: CAMUNDA_DATA_SECONDARY_STORAGE_TYPE=rdbms), so every request to listHistoryBackups 403s before reaching body/param validation for these scenario kinds. auth-absent/auth-invalid are deliberately NOT excluded: Spring Security's auth filter enforces authentication before this operation's business logic (including the RDBMS/ES-OS backend check) ever runs, so those two kinds still correctly assert 401 and are unaffected by this gap (confirmed: they pass in a live run). Not a product bug: revisit only if this suite is run against an ES/OS backend, or once a backend-conditional generation mechanism exists (tracked separately, api-test-generator#605)."
+    },
+    {
+      "operationId": "listHistoryBackupsAsClusterAdmin",
+      "scenarioKinds": [
+        "param-constraint-violation",
+        "param-type-mismatch"
+      ],
+      "reason": "Documented in the spec as available only when secondary storage is Elasticsearch or OpenSearch (declared 403 otherwise). This config's standard/CI run uses RDBMS (docker/docker-compose.yml: CAMUNDA_DATA_SECONDARY_STORAGE_TYPE=rdbms), so every request to listHistoryBackupsAsClusterAdmin 403s before reaching body/param validation for these scenario kinds. auth-absent/auth-invalid are deliberately NOT excluded: Spring Security's auth filter enforces authentication before this operation's business logic (including the RDBMS/ES-OS backend check) ever runs, so those two kinds still correctly assert 401 and are unaffected by this gap (confirmed: they pass in a live run). Not a product bug: revisit only if this suite is run against an ES/OS backend, or once a backend-conditional generation mechanism exists (tracked separately, api-test-generator#605). Same gate as its /v2 twin listHistoryBackups; reachable only since the cluster-admin credentials made these scenarios generate (independentAuthGateMode=available, #544)."
     },
     {
       "operationId": "getHistoryBackup",
@@ -1345,11 +1368,26 @@
       "reason": "Documented in the spec as available only when secondary storage is Elasticsearch or OpenSearch (declared 403 otherwise). This config's standard/CI run uses RDBMS (docker/docker-compose.yml: CAMUNDA_DATA_SECONDARY_STORAGE_TYPE=rdbms), so every request to getHistoryBackup 403s before reaching body/param validation for these scenario kinds. auth-absent/auth-invalid are deliberately NOT excluded: Spring Security's auth filter enforces authentication before this operation's business logic (including the RDBMS/ES-OS backend check) ever runs, so those two kinds still correctly assert 401 and are unaffected by this gap (confirmed: they pass in a live run). Not a product bug: revisit only if this suite is run against an ES/OS backend, or once a backend-conditional generation mechanism exists (tracked separately, api-test-generator#605)."
     },
     {
+      "operationId": "getHistoryBackupAsClusterAdmin",
+      "scenarioKinds": [
+        "not-found-fake-id",
+        "type-mismatch"
+      ],
+      "reason": "Documented in the spec as available only when secondary storage is Elasticsearch or OpenSearch (declared 403 otherwise). This config's standard/CI run uses RDBMS (docker/docker-compose.yml: CAMUNDA_DATA_SECONDARY_STORAGE_TYPE=rdbms), so every request to getHistoryBackupAsClusterAdmin 403s before reaching body/param validation for these scenario kinds. auth-absent/auth-invalid are deliberately NOT excluded: Spring Security's auth filter enforces authentication before this operation's business logic (including the RDBMS/ES-OS backend check) ever runs, so those two kinds still correctly assert 401 and are unaffected by this gap (confirmed: they pass in a live run). Not a product bug: revisit only if this suite is run against an ES/OS backend, or once a backend-conditional generation mechanism exists (tracked separately, api-test-generator#605). Same gate as its /v2 twin getHistoryBackup; reachable only since the cluster-admin credentials made these scenarios generate (independentAuthGateMode=available, #544)."
+    },
+    {
       "operationId": "deleteHistoryBackup",
       "scenarioKinds": [
         "type-mismatch"
       ],
       "reason": "Documented in the spec as available only when secondary storage is Elasticsearch or OpenSearch (declared 403 otherwise). This config's standard/CI run uses RDBMS (docker/docker-compose.yml: CAMUNDA_DATA_SECONDARY_STORAGE_TYPE=rdbms), so every request to deleteHistoryBackup 403s before reaching body/param validation for these scenario kinds. auth-absent/auth-invalid are deliberately NOT excluded: Spring Security's auth filter enforces authentication before this operation's business logic (including the RDBMS/ES-OS backend check) ever runs, so those two kinds still correctly assert 401 and are unaffected by this gap (confirmed: they pass in a live run). Not a product bug: revisit only if this suite is run against an ES/OS backend, or once a backend-conditional generation mechanism exists (tracked separately, api-test-generator#605)."
+    },
+    {
+      "operationId": "deleteHistoryBackupAsClusterAdmin",
+      "scenarioKinds": [
+        "type-mismatch"
+      ],
+      "reason": "Documented in the spec as available only when secondary storage is Elasticsearch or OpenSearch (declared 403 otherwise). This config's standard/CI run uses RDBMS (docker/docker-compose.yml: CAMUNDA_DATA_SECONDARY_STORAGE_TYPE=rdbms), so every request to deleteHistoryBackupAsClusterAdmin 403s before reaching body/param validation for these scenario kinds. auth-absent/auth-invalid are deliberately NOT excluded: Spring Security's auth filter enforces authentication before this operation's business logic (including the RDBMS/ES-OS backend check) ever runs, so those two kinds still correctly assert 401 and are unaffected by this gap (confirmed: they pass in a live run). Not a product bug: revisit only if this suite is run against an ES/OS backend, or once a backend-conditional generation mechanism exists (tracked separately, api-test-generator#605). Same gate as its /v2 twin deleteHistoryBackup; reachable only since the cluster-admin credentials made these scenarios generate (independentAuthGateMode=available, #544)."
     },
     {
       "operationId": "getUsageMetrics",
@@ -1619,6 +1657,20 @@
       "knownIssue": {
         "summary": "page.limit has no enforced upper bound for plain limit-based pagination (no page.from/after/before set) — every pagination-limit-invalid aboveMaximum/wayAboveMaximum test stays red: 200 on rdbms, 500 on Elasticsearch once the value exceeds its max_result_window",
         "url": "https://github.com/camunda/camunda/issues/48053"
+      }
+    },
+    {
+      "operationId": "listRuntimeBackupsAsClusterAdmin",
+      "scenarioKinds": [
+        {
+          "kind": "param-constraint-violation",
+          "targets": ["query.prefix"]
+        }
+      ],
+      "reason": "The generator sends the optional physicalTenantId query param with the filler 'x' alongside the invalid prefix (buildSiblingValues in request-validation/src/util/paramSchema.ts fills every optional sibling). 'x' is not a physical tenant, so the server answers 404 before it validates prefix (live OCA camunda/camunda:SNAPSHOT, #544). The /v2 twin listRuntimeBackups has no physicalTenantId and keeps this check. Scoped to the prefix target until the sibling-value bug (#852) is fixed.",
+      "knownIssue": {
+        "summary": "Negative param tests send optional query siblings with the filler 'x'; physicalTenantId=x names no tenant, so the server answers 404 before it checks the param under test",
+        "url": "https://github.com/camunda/api-test-generator/issues/852"
       }
     }
   ]

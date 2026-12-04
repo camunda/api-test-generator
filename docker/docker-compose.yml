@@ -22,6 +22,13 @@ services:
       ZEEBE_BROKER_EXPORTERS_RDBMS_ARGS_MAX_HISTORY_CLEANUP_INTERVAL: 'PT5S'
       LOGGING_LEVEL_IO_CAMUNDA_DB_RDBMS: 'INFO'
       LOGGING_LEVEL_ORG_MYBATIS: 'INFO'
+      # Cluster-admin API (/cluster/v2/*): a separate Basic credential chain
+      # (camunda.security.cluster-admin.basic.users, ClusterAdminBasicAuthProperties)
+      # that ignores the unprotected-API toggle above and rejects the regular
+      # demo user. scripts/e2e/run-oca.sh defaults CLUSTER_ADMIN_BASIC_AUTH_* to
+      # this pair; keep the two in sync (#544).
+      CAMUNDA_SECURITY_CLUSTERADMIN_BASIC_USERS_0_NAME: 'cluster-operator'
+      CAMUNDA_SECURITY_CLUSTERADMIN_BASIC_USERS_0_PASSWORD: 'cluster-secret'
       CAMUNDA_DATA_PRIMARY_STORAGE_BACKUP_STORE: 'FILESYSTEM'
       CAMUNDA_DATA_PRIMARY_STORAGE_BACKUP_FILESYSTEM_BASE_PATH: '/usr/local/camunda/backups'
     ports:

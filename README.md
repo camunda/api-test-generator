@@ -179,6 +179,10 @@ Both are env-configurable (no edits needed):
 - `RV_PROFILES="secured rbac"` (Hub) / `"unsecured"` (OCA) — which request-validation profiles.
 - `SKIP_POSITIVE=1` — skip the positive lifecycle suite (runs by default).
 - `E2E_SOFT=1` — don't exit non-zero when the oracle finds mismatches.
+- `CLUSTER_ADMIN_BASIC_AUTH_USER` / `CLUSTER_ADMIN_BASIC_AUTH_PASSWORD` (OCA) — the
+  cluster-admin credentials for the `/cluster/v2/*` operations, a separate Basic chain
+  that rejects demo/demo. They default to the `cluster-operator` user
+  `docker/docker-compose.yml` provisions; set them empty to send no cluster-admin header.
 
 Output lands in `test-results/e2e-<config>/`: the Playwright report (`pw-<profile>.json`)
 and the curl-compare report as both text (`curl-compare-<profile>.txt`) and a

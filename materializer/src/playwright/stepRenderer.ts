@@ -82,6 +82,24 @@ export function resolveScenarioServerOverride(
   return overrides.size === 1 ? [...overrides][0] : undefined;
 }
 
+/**
+ * The `authHeaders(...)` call expression for one emitted request. An
+ * operation whose path item overrides `servers` (the cluster-admin
+ * `/cluster/v2/*` operations) sits behind a separate Basic credential chain
+ * that rejects the regular admin credentials (#544), so it gets the
+ * cluster-admin set; every other request keeps the regular one.
+ *
+ * Keyed on the same signal as `resolveScenarioServerOverride` (the base URL
+ * choice), so a request can't reach the cluster-admin base with the regular
+ * credentials or the reverse. The two public cluster-admin operations
+ * (`getClusterStatus`, `getClusterUpgradeStatus`, `security: []`) get the
+ * cluster-admin set too; they ignore it.
+ */
+export function authHeadersCall(serverOverride: string | undefined): string {
+  // `!== undefined`: an empty-string `servers[].url` is a real override.
+  return serverOverride !== undefined ? 'authHeaders({ clusterAdmin: true })' : 'authHeaders()';
+}
+
 export function camelCase(s: string): string {
   return s.charAt(0).toLowerCase() + s.slice(1);
 }
@@ -204,7 +222,7 @@ export function renderInlineStepLines({
     );
     lines.push(`    const ${bodyVar} = ${tpl};`);
   }
-  lines.push(`    const headers = await authHeaders();`);
+  lines.push(`    const headers = await ${authHeadersCall(step.serverOverride)};`);
   const opts: string[] = [];
   opts.push('headers');
   if (step.bodyKind === 'json' && step.bodyTemplate) opts.push(`data: ${bodyVar}`);
