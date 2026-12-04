@@ -1,0 +1,41 @@
+{
+  "$comment": "Operations whose tests change the state of the cluster the whole suite shares, so they run only at the end of scripts/e2e/run-oca.sh, after every other suite (#843). `processing` operations run first, while the cluster still processes; their positive tests run one operation at a time in this order, and their negative tests stay in the normal run (they never change state). `recovering` operations need the cluster in RECOVERING mode: after a runtime backup the script switches the mode, waits until every partition reports `recovering`, then runs their positive and negative tests with one worker. Entries with `restore: true` restore the cluster, which puts it back into PROCESSING, so each one gets its own backup and RECOVERING cycle; the last entry runs last of all. Only the first restore on a cluster completes; the second is accepted (202, which its test asserts) but the cluster then stays in recovery, so nothing may run after it. scripts/e2e/end-of-run-ops.ts turns this list into the Playwright --grep patterns; configs/camunda-oca/regression-invariants.test.ts checks it against the spec and the generated suites.",
+  "processing": [
+    {
+      "operationId": "pauseExporting",
+      "reason": "Pauses exporting for the whole cluster; search-based tests running after it see no new data."
+    },
+    {
+      "operationId": "resumeExporting",
+      "reason": "Runs after pauseExporting so exporting is on again before the backup."
+    },
+    {
+      "operationId": "pauseClusterExporting",
+      "reason": "Cluster-admin variant of pauseExporting; same effect on the shared cluster."
+    },
+    {
+      "operationId": "resumeClusterExporting",
+      "reason": "Runs after pauseClusterExporting so exporting is on again before the backup."
+    }
+  ],
+  "recovering": [
+    {
+      "operationId": "changeClusterMode",
+      "reason": "Sends mode=RECOVERING (request-defaults.json queryParameters); in the normal run it would stop processing for every later test. In recovery mode it is a no-op that returns 200."
+    },
+    {
+      "operationId": "changeClusterModeAsClusterAdmin",
+      "reason": "Cluster-admin variant of changeClusterMode."
+    },
+    {
+      "operationId": "restore",
+      "restore": true,
+      "reason": "Accepted only in RECOVERING mode (409 otherwise); restores the backup the script takes (POS_FIXTURE_RESTORE_BACKUP_ID) and returns the cluster to PROCESSING."
+    },
+    {
+      "operationId": "restoreAsClusterAdmin",
+      "restore": true,
+      "reason": "Cluster-admin variant of restore. Runs last: a second restore on the same cluster is accepted but never completes."
+    }
+  ]
+}

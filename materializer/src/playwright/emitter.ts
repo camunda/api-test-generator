@@ -14,7 +14,13 @@ import type {
   RequestStep,
 } from 'path-analyser/types';
 import type { ImportsTemplateScope, PlaywrightRoleScope } from '../roles.js';
-import { computeUniqueBindings, emitCtxSeeding } from './ctxSeeding.js';
+import {
+  type ClientMintedFixture,
+  type ClientMintedFixtures,
+  computeUniqueBindings,
+  emitCtxSeeding,
+  withIntegerFromEnvImport,
+} from './ctxSeeding.js';
 import {
   loadProjectScaffoldingFiles,
   materializeFixtures,
@@ -66,23 +72,36 @@ interface EmitOptions {
    * Forwarded to {@link emitCtxSeeding} as `fixtureEnvByBinding`. See that
    * option for the emitted form and rationale.
    */
-  clientMintedFixtures?: Readonly<Record<string, string>>;
+  clientMintedFixtures?: ClientMintedFixtures;
 }
 
 /**
  * Read `clientMintedFixtures` out of the raw emitter config
- * (`Record<string, unknown>`), keeping only string-valued entries. Returns
- * `undefined` when absent or empty so the emitter falls through to plain
- * literal seeding.
+ * (`Record<string, unknown>`): an env-var name (a string fixture) or
+ * `{ env, type }` (#843: `type: "integer"` for numeric request fields). A
+ * malformed entry throws. Returns `undefined` when absent or empty so the
+ * emitter falls through to plain literal seeding.
  */
 export function readClientMintedFixtures(
   cfg: Record<string, unknown> | undefined,
-): Record<string, string> | undefined {
+): ClientMintedFixtures | undefined {
   const raw = cfg?.clientMintedFixtures;
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  const out: Record<string, string> = {};
+  const out: Record<string, ClientMintedFixture> = {};
   for (const [k, v] of Object.entries(raw)) {
-    if (typeof v === 'string') out[k] = v;
+    if (typeof v === 'string') {
+      out[k] = { env: v, type: 'string' };
+      continue;
+    }
+    const env = typeof v === 'object' && v !== null ? Reflect.get(v, 'env') : undefined;
+    const type = typeof v === 'object' && v !== null ? Reflect.get(v, 'type') : undefined;
+    if (typeof env === 'string' && (type === 'string' || type === 'integer')) {
+      out[k] = { env, type };
+      continue;
+    }
+    throw new Error(
+      `codegen/playwright/config.json clientMintedFixtures.${k}: expected an env-var name or { "env": "<NAME>", "type": "string" | "integer" }, got ${JSON.stringify(v)}.`,
+    );
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -113,7 +132,7 @@ export function renderPlaywrightSuite(
     getRoleForOperation?: (opId: string) => string | undefined;
     roleBundles?: Map<string, LoadedRoleBundle>;
     roleExtras?: Map<string, Record<string, unknown>>;
-    clientMintedFixtures?: Readonly<Record<string, string>>;
+    clientMintedFixtures?: ClientMintedFixtures;
   },
 ): string {
   return buildSuiteSource(collection, {
@@ -196,9 +215,22 @@ export const PlaywrightEmitter: EmitterStrategy = {
       },
       clientMintedFixtures: {
         type: 'object',
-        additionalProperties: { type: 'string' },
+        additionalProperties: {
+          oneOf: [
+            { type: 'string' },
+            {
+              type: 'object',
+              additionalProperties: false,
+              required: ['env', 'type'],
+              properties: {
+                env: { type: 'string' },
+                type: { enum: ['string', 'integer'] },
+              },
+            },
+          ],
+        },
         description:
-          'Maps a binding name (e.g. emailVar) to a runtime env-var name. For seeded bindings the emitted form is `ctx[binding] = ctx[binding] ?? (process.env[ENV] || seedBinding(binding))`; for literal bindings it is `ctx[binding] = process.env[ENV] || <literal>`. In both cases an unset or empty env var falls back to the deterministic seed/literal. Lets an e2e driver substitute a real, server-known value for a client-minted input with no producer (the positive-suite analogue of request-validation RV_FIXTURE_*). globalContextSeeds are not affected.',
+          'Maps a binding name (e.g. emailVar) to a runtime env-var name, or to { env, type } where type "integer" reads the env value with integerFromEnv (fails when unset or not an integer) for numeric request fields. For seeded bindings the emitted form is `ctx[binding] = ctx[binding] ?? (process.env[ENV] || seedBinding(binding))`; for literal bindings it is `ctx[binding] = process.env[ENV] || <literal>`. In both cases an unset or empty env var falls back to the deterministic seed/literal. Lets an e2e driver substitute a real, server-known value for a client-minted input with no producer (the positive-suite analogue of request-validation RV_FIXTURE_*). globalContextSeeds are not affected.',
       },
     },
   },
@@ -460,7 +492,7 @@ function buildSuiteSource(collection: EndpointScenarioCollection, opts: EmitOpti
     );
   }
   lines.push('});');
-  return lines.join('\n');
+  return withIntegerFromEnvImport(lines.join('\n'));
 }
 
 function renderScenarioTest(
@@ -469,7 +501,7 @@ function renderScenarioTest(
   recordResponses: boolean,
   findRoleForStep: (step: RequestStep) => { roleName: string; bundle: LoadedRoleBundle } | null,
   roleExtras: Map<string, Record<string, unknown>> | undefined,
-  clientMintedFixtures: Readonly<Record<string, string>> | undefined,
+  clientMintedFixtures: ClientMintedFixtures | undefined,
 ): string {
   const title = `${s.id} - ${escapeQuotes(s.name || 'scenario')}`;
   const body: string[] = [];

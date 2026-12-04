@@ -198,6 +198,20 @@ def parse_block(block: str, base: str, api_version: str):
     }
 
 
+def parse_ops(value):
+    """A comma-separated operationId list (--only-ops / --exclude-ops) as a set."""
+    return {op.strip() for op in (value or "").split(",") if op.strip()}
+
+
+def op_selected(op, only, exclude):
+    """Whether a scenario of operation `op` is replayed: in `only` when it is
+    given, and never in `exclude`. run-oca.sh replays the end-of-run
+    operations separately, in RECOVERING mode (#843)."""
+    if only and op not in only:
+        return False
+    return op not in exclude
+
+
 def curl_headers(kind, admin_header, deny_header, cluster_admin_header):
     k = kind.strip()
     if k.startswith("jsonHeaders"):
@@ -388,18 +402,24 @@ def main():
     ap.add_argument("--max-body", type=int, default=400)
     ap.add_argument("--html", default="", help="also write a self-contained HTML report here")
     ap.add_argument("--label", default="", help="human label for the run (config/profile/suite)")
+    ap.add_argument("--only-ops", default="", help="comma-separated operationIds: replay only these")
+    ap.add_argument("--exclude-ops", default="", help="comma-separated operationIds: never replay these")
     args = ap.parse_args()
+    only_ops, exclude_ops = parse_ops(args.only_ops), parse_ops(args.exclude_ops)
     label = args.label or args.spec_dir
 
     pw = load_pw(args.pw_json)
     specs = sorted(Path(args.spec_dir).glob("*-validation-api-tests.spec.ts"))
-    rows, skipped = [], 0
+    rows, skipped, filtered = [], 0, 0
     for spec in specs:
         src = spec.read_text(encoding="utf-8")  # emitted suite is UTF-8; don't rely on locale
         for title, block in split_tests(src):
             d = parse_block(block, args.base_url, args.api_version)
             if not d or d["expected"] is None:
                 skipped += 1
+                continue
+            if not op_selected(d["operationId"], only_ops, exclude_ops):
+                filtered += 1
                 continue
             # Deny (auth-deny / 403) scenarios need the probe principal's header.
             # Without --deny-header we'd re-issue them unauthenticated and get a
@@ -441,7 +461,8 @@ def main():
         print(f"{r['title'][:58]:<58} {r['expected']:>4} {r['pw']:>10} {str(r['curl']):>5}  {'✓' if r['match'] else '✗'}")
     print("-" * 88)
     print(f"curl vs expected: {ok}/{total} match, {total - ok} mismatch" +
-          (f"  ({skipped} unparsed/skipped)" if skipped else ""))
+          (f"  ({skipped} unparsed/skipped)" if skipped else "") +
+          (f"  ({filtered} not selected by --only-ops/--exclude-ops)" if filtered else ""))
 
     mism = [r for r in rows if not r["match"]]
     if args.show_body and mism:

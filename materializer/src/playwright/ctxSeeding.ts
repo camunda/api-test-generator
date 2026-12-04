@@ -211,8 +211,22 @@ export interface EmitCtxSeedingOptions {
    * `globalContextSeeds` (universal per-spec prologue seeds) are not affected
    * by this map — they always use plain seed calls.
    */
-  fixtureEnvByBinding?: Readonly<Record<string, string>>;
+  fixtureEnvByBinding?: ClientMintedFixtures;
 }
+
+/**
+ * A positive-suite env-var fixture (`clientMintedFixtures` in
+ * `configs/<config>/codegen/playwright/config.json`). `string` keeps the
+ * original behaviour (env value, else the seed/literal). `integer` reads the
+ * env value with `integerFromEnv` (support/env.ts), which fails clearly when it
+ * is unset or not an integer, for request fields the server parses as numbers
+ * (#843: `restore` `backupIds`).
+ */
+export interface ClientMintedFixture {
+  env: string;
+  type: 'string' | 'integer';
+}
+export type ClientMintedFixtures = Readonly<Record<string, ClientMintedFixture>>;
 
 function seedCall(name: string, unique: boolean): string {
   return unique ? `seedBinding('${name}', { unique: true })` : `seedBinding('${name}')`;
@@ -272,18 +286,28 @@ export function emitCtxSeeding(opts: EmitCtxSeedingOptions): string[] {
   if (literalEntries.length > 0 || seedNames.length > 0) {
     lines.push(`${indent}// Seed scenario bindings`);
     for (const [k, v] of literalEntries) {
-      const envVar = fixtureEnvByBinding?.[k];
+      const fixture = fixtureEnvByBinding?.[k];
+      if (fixture?.type === 'integer') {
+        lines.push(`${indent}ctx['${k}'] = integerFromEnv(${JSON.stringify(fixture.env)});`);
+        continue;
+      }
       lines.push(
-        envVar
-          ? `${indent}ctx['${k}'] = process.env[${JSON.stringify(envVar)}] || ${JSON.stringify(v)};`
+        fixture
+          ? `${indent}ctx['${k}'] = process.env[${JSON.stringify(fixture.env)}] || ${JSON.stringify(v)};`
           : `${indent}ctx['${k}'] = ${JSON.stringify(v)};`,
       );
     }
     for (const name of seedNames) {
-      const envVar = fixtureEnvByBinding?.[name];
+      const fixture = fixtureEnvByBinding?.[name];
+      if (fixture?.type === 'integer') {
+        lines.push(
+          `${indent}ctx['${name}'] = ctx['${name}'] ?? integerFromEnv(${JSON.stringify(fixture.env)});`,
+        );
+        continue;
+      }
       lines.push(
-        envVar
-          ? `${indent}ctx['${name}'] = ctx['${name}'] ?? (process.env[${JSON.stringify(envVar)}] || ${seedCall(name, unique.has(name))});`
+        fixture
+          ? `${indent}ctx['${name}'] = ctx['${name}'] ?? (process.env[${JSON.stringify(fixture.env)}] || ${seedCall(name, unique.has(name))});`
           : `${indent}ctx['${name}'] = ctx['${name}'] ?? ${seedCall(name, unique.has(name))};`,
       );
     }
@@ -297,4 +321,21 @@ export function emitCtxSeeding(opts: EmitCtxSeedingOptions): string[] {
   }
 
   return lines;
+}
+
+/**
+ * Add `integerFromEnv` to a rendered suite's `support/env` import when the
+ * suite calls it. The import lines are written before the scenarios are
+ * rendered, so this runs on the finished source (as the template emitter's
+ * `validateResponse` header does).
+ */
+export function withIntegerFromEnvImport(source: string): string {
+  if (!source.includes('integerFromEnv(')) return source;
+  return source.replace(
+    /import \{([^}]*)\} from '((?:\.\.\/)*\.?\/?support\/env)';/,
+    (whole, names: string, from: string) =>
+      names.includes('integerFromEnv')
+        ? whole
+        : `import {${names.trimEnd()}, integerFromEnv } from '${from}';`,
+  );
 }

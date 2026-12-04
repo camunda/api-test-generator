@@ -14,30 +14,6 @@
       "reason": "Probe API (alpha) is work in progress and under active development; tests are skipped until it stabilises."
     },
     {
-      "operationId": "pauseClusterExporting",
-      "reason": "With the cluster-admin credentials (#544) this test succeeds and pauses exporting on the cluster the whole suite shares, so search-based tests running after it in parallel see no new data. It moves to the end-of-run phase of #843 (pause, then resume), which removes this suppression."
-    },
-    {
-      "operationId": "resumeClusterExporting",
-      "reason": "Paired with pauseClusterExporting: both run together in the end-of-run phase of #843, which removes this suppression."
-    },
-    {
-      "operationId": "changeClusterMode",
-      "reason": "Switches the cluster into RECOVERING (mode=RECOVERING from request-defaults.json queryParameters), which stops processing for every test after it on the shared cluster. Runs only in the end-of-run recovery phase of #843, which removes this suppression."
-    },
-    {
-      "operationId": "changeClusterModeAsClusterAdmin",
-      "reason": "Switches the cluster into RECOVERING (mode=RECOVERING from request-defaults.json queryParameters), which stops processing for every test after it on the shared cluster. Runs only in the end-of-run recovery phase of #843, which removes this suppression."
-    },
-    {
-      "operationId": "restore",
-      "reason": "Accepted only while the cluster is in RECOVERING mode (409 otherwise), and a successful restore rolls the cluster back to the backup. Runs only in the end-of-run recovery phase of #843, which removes this suppression."
-    },
-    {
-      "operationId": "restoreAsClusterAdmin",
-      "reason": "Accepted only while the cluster is in RECOVERING mode (409 otherwise), and a successful restore rolls the cluster back to the backup. Runs only in the end-of-run recovery phase of #843, which removes this suppression."
-    },
-    {
       "operationId": "getRestoreStatus",
       "reason": "GET /v2/restore returns 200 only while a restore is in progress and 404 otherwise (none running, or the last one finished). On a single-partition stack a restore can finish before the first request, so a 200 assertion would race; there is no deterministic success path to test. Decided in #843: no positive test. The negative suite keeps its 401 checks."
     }

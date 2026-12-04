@@ -6,7 +6,12 @@ import type {
   RequestStep,
   TemplateScenarioFile,
 } from 'path-analyser/types';
-import { computeUniqueBindings, emitCtxSeeding } from './ctxSeeding.js';
+import {
+  type ClientMintedFixtures,
+  computeUniqueBindings,
+  emitCtxSeeding,
+  withIntegerFromEnvImport,
+} from './ctxSeeding.js';
 import {
   authHeadersCall,
   buildUrlExpression,
@@ -72,7 +77,7 @@ export interface EmitTemplateSuitesOptions {
    * per-endpoint emitter (e.g. `contentVar` → a valid BPMN document for
    * createFile). Undefined for configs that ship none.
    */
-  clientMintedFixtures?: Readonly<Record<string, string>>;
+  clientMintedFixtures?: ClientMintedFixtures;
   /**
    * Routes whose success response has a schema in `responses.json`, as `METHOD /path/{param} 200`
    * (see {@link responseRouteKey}). A lifecycle step that calls one of them also runs
@@ -228,12 +233,14 @@ export async function emitTemplateSuites(opts: EmitTemplateSuitesOptions): Promi
     try {
       const raw = await fs.readFile(path.join(opts.scenariosDir, f), 'utf8');
       const parsed = parseTemplateScenarioFile(raw, f);
-      const source = withResponseValidationHeader(
-        renderLifecycleSuite(
-          parsed,
-          opts.globalContextSeeds,
-          opts.clientMintedFixtures,
-          opts.validatedRoutes,
+      const source = withIntegerFromEnvImport(
+        withResponseValidationHeader(
+          renderLifecycleSuite(
+            parsed,
+            opts.globalContextSeeds,
+            opts.clientMintedFixtures,
+            opts.validatedRoutes,
+          ),
         ),
       );
       const outPath = path.join(opts.outDir, `${parsed.subjectName}.lifecycle.spec.ts`);
@@ -280,7 +287,7 @@ function parseTemplateScenarioFile(raw: string, fileName: string): TemplateScena
 function renderLifecycleSuite(
   file: TemplateScenarioFile,
   globalContextSeeds: readonly TemplateGlobalContextSeed[],
-  clientMintedFixtures?: Readonly<Record<string, string>>,
+  clientMintedFixtures?: ClientMintedFixtures,
   validatedRoutes?: ReadonlySet<string>,
 ): string {
   const scenario = file.scenario;
@@ -543,7 +550,7 @@ function renderLifecycleSuite(
 function renderRestoreLifecycleSuite(
   file: TemplateScenarioFile,
   globalContextSeeds: readonly TemplateGlobalContextSeed[],
-  clientMintedFixtures?: Readonly<Record<string, string>>,
+  clientMintedFixtures?: ClientMintedFixtures,
   validatedRoutes?: ReadonlySet<string>,
 ): string {
   const scenario = file.scenario;
@@ -1106,7 +1113,7 @@ function buildMembershipPredicateExpr(opts: {
 function renderReadBackSuite(
   file: TemplateScenarioFile,
   globalContextSeeds: readonly TemplateGlobalContextSeed[],
-  clientMintedFixtures?: Readonly<Record<string, string>>,
+  clientMintedFixtures?: ClientMintedFixtures,
 ): string {
   const scenario = file.scenario;
   const steps = scenario.steps;
@@ -1301,7 +1308,7 @@ function appendObserveFieldEqualsStep(
 function renderStateTransitionSuite(
   file: TemplateScenarioFile,
   globalContextSeeds: readonly TemplateGlobalContextSeed[],
-  clientMintedFixtures?: Readonly<Record<string, string>>,
+  clientMintedFixtures?: ClientMintedFixtures,
 ): string {
   const scenario = file.scenario;
   const steps = scenario.steps;

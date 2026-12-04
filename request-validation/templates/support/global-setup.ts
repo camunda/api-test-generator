@@ -685,6 +685,16 @@ const FIXTURES: ReadonlyArray<{ label: string; path: string; body: unknown }> = 
 
 async function globalSetup(): Promise<void> {
   if (process.env.RV_PROFILE !== 'rbac') {
+    // scripts/e2e/run-oca.sh sets this for its end-of-run phase (#843): the
+    // cluster is in RECOVERING mode there, where deploying the fixture BPMN
+    // and starting instances fails, and the restore and mode operations it
+    // runs take no resource keys.
+    if (process.env.RV_SKIP_FIXTURE_PROVISIONING === '1') {
+      process.stderr.write(
+        '[global-setup] RV_SKIP_FIXTURE_PROVISIONING=1: runtime-key fixtures not provisioned.\n',
+      );
+      return;
+    }
     await provisionRuntimeKeyFixtures();
     return;
   }
