@@ -2178,6 +2178,14 @@ export function generateOptionalSubShapeVariants(
       const variantKey = `${subShape.rootPath}::${leaf.fieldPath}::${leaf.semantic}`;
       if (seenVariantKeys.has(variantKey)) continue;
 
+      // Skip an external-entity identifier (`externalBoundary`, e.g. Hub's
+      // `targets[].environmentKey`). The entity is minted outside the API and
+      // has no authoritative producer (one would classify it `producerBound`),
+      // so a chain could only extract from a response echo, and a placeholder
+      // references nothing the server knows. Either way the request fails.
+      const leafClass = classifySemantic(leaf.semantic, graph);
+      if (leafClass === 'externalBoundary') continue;
+
       // Resolve producer candidates. When authoritative (provider:true)
       // producers exist, use them exclusively — `tryProducerChainVariant`'s
       // Pass 1 overlap heuristic would otherwise select an incidental
@@ -2243,15 +2251,9 @@ export function generateOptionalSubShapeVariants(
       // source. Class-scoped by construction: it covers every
       // clientMintedAttribute semantic (Tag, BusinessId, HistoryItemId,
       // LoopIterationId) and any future one, not just `Tag`.
-      //
-      // An `externalBoundary` leaf skips the chain for the same reason: an
-      // authoritative producer would classify it `producerBound`, so its
-      // candidates are only echoes. The fallback then skips the variant.
-      const leafClass = classifySemantic(leaf.semantic, graph);
-      const leafSkipsChain =
-        leafClass === 'clientMintedAttribute' || leafClass === 'externalBoundary';
+      const leafIsClientMinted = leafClass === 'clientMintedAttribute';
       const producerChain =
-        producerCandidates.length && !leafSkipsChain
+        producerCandidates.length && !leafIsClientMinted
           ? tryProducerChainVariant({
               graph,
               endpoint,
@@ -2504,10 +2506,6 @@ function tryProducerChainVariant(args: {
  *   `producerBound`, chain-extracted values would be preferable but
  *   are not reachable for endpoints whose producer-chain BFS could not
  *   satisfy.
- * - `externalBoundary`: `undefined`, so the variant is skipped. The
- *   entity is minted outside the API, so a placeholder references
- *   nothing the server knows and the request fails (e.g. Hub's
- *   `targets[].environmentKey`).
  */
 function resolveFallbackValue(
   bound: ReturnType<typeof bindSemanticInput>,
@@ -2516,6 +2514,5 @@ function resolveFallbackValue(
 ): string | undefined {
   if (bound.classification === 'clientMintedAttribute') return bound.value;
   if (bound.classification === 'serverEmergent') return bound.value;
-  if (bound.classification === 'externalBoundary') return undefined;
   return `${camelLower(semantic)}_${deterministicSuffix(`vc:opt:${endpointOpId}:${semantic}`)}`;
 }
