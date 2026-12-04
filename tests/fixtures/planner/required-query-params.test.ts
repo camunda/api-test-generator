@@ -197,3 +197,78 @@ describe('buildRequestPlan: required query params reach the step', () => {
     expect(step.missingQueryParams).toEqual(['until']);
   });
 });
+
+describe('buildRequestPlan: an eventual-wait witness gets its required query params (#854 review)', () => {
+  // The witness GET is a request like any other: if its operation has a
+  // required query param, the wait must send it, or refuse to emit the test
+  // (missing), rather than poll a URL that can only answer 400.
+  function graph(witnessParams: RequiredQueryParameter[]): OperationGraph {
+    const op = (operationId: string, method: string, path: string) => ({
+      operationId,
+      method,
+      path,
+      requires: { required: [], optional: [] },
+      produces: [],
+    });
+    return {
+      operations: {
+        createWidget: op('createWidget', 'POST', '/widgets'),
+        deleteWidget: op('deleteWidget', 'POST', '/widgets/deletion'),
+        getWidget: {
+          ...op('getWidget', 'GET', '/widgets/state'),
+          requiredQueryParameters: witnessParams,
+        },
+      },
+      producersByType: {},
+      domain: {
+        version: 1,
+        runtimeStates: {
+          WidgetReady: {
+            kind: 'state',
+            producedBy: ['createWidget'],
+            eventual: true,
+            witness: { operationId: 'getWidget', predicate: { path: 'state', equals: 'READY' } },
+          },
+        },
+        operationRequirements: { deleteWidget: { requires: ['WidgetReady'] } },
+      },
+    };
+  }
+  const scenario: EndpointScenario = {
+    id: 'feature-1',
+    operations: [
+      { operationId: 'createWidget', method: 'POST', path: '/widgets' },
+      { operationId: 'deleteWidget', method: 'POST', path: '/widgets/deletion' },
+    ],
+    producedSemanticTypes: [],
+    satisfiedSemanticTypes: [],
+  };
+
+  it('stamps resolved and missing witness query params on the wait', () => {
+    const plan = buildRequestPlan(
+      scenario,
+      undefined,
+      graph([
+        { name: 'view', type: 'string', enum: ['FULL', 'SHORT'] },
+        { name: 'since', type: 'string', format: 'date-time' },
+      ]),
+      {},
+      {},
+      {},
+    );
+    const witness = plan[0].eventualWaitsAfter?.[0]?.witness;
+    expect(witness?.operationId).toBe('getWidget');
+    expect(witness?.queryParams).toEqual([
+      { name: 'view', value: { kind: 'literal', value: 'FULL' } },
+    ]);
+    expect(witness?.missingQueryParams).toEqual(['since']);
+  });
+
+  it('leaves both unset for a witness without required query params', () => {
+    const plan = buildRequestPlan(scenario, undefined, graph([]), {}, {}, {});
+    const witness = plan[0].eventualWaitsAfter?.[0]?.witness;
+    expect(witness).toBeDefined();
+    expect(witness?.queryParams).toBeUndefined();
+    expect(witness?.missingQueryParams).toBeUndefined();
+  });
+});

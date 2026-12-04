@@ -1028,6 +1028,12 @@ function annotateEventualWaits(steps: RequestStep[], graph: OperationGraph): voi
       const producerStep = steps[producerIdx];
       producerStep.eventualWaitsAfter ||= [];
       if (producerStep.eventualWaitsAfter.some((w) => w.state === stateName)) continue;
+      // The witness GET needs its required query params like any step (#843).
+      const witnessQuery = resolveRequiredQueryParams(
+        state.witness.operationId,
+        witnessOp.requiredQueryParameters,
+        loadRequestDefaults().queryParameters?.[state.witness.operationId],
+      );
       producerStep.eventualWaitsAfter.push({
         state: stateName,
         witness: {
@@ -1040,6 +1046,8 @@ function annotateEventualWaits(steps: RequestStep[], graph: OperationGraph): voi
           },
           waitUpToMs: state.witness.waitUpToMs,
           pollIntervalMs: state.witness.pollIntervalMs,
+          ...(witnessQuery.queryParams.length ? { queryParams: witnessQuery.queryParams } : {}),
+          ...(witnessQuery.missing.length ? { missingQueryParams: witnessQuery.missing } : {}),
         },
       });
     }

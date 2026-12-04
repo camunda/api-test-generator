@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildUrlExpression } from '../../materializer/src/playwright/stepRenderer.ts';
+import {
+  buildUrlExpression,
+  MissingQueryParamsError,
+  renderEventualWait,
+} from '../../materializer/src/playwright/stepRenderer.ts';
 
 /**
  * The positive emitter appends a step's required query params to its URL
@@ -63,5 +67,39 @@ describe('buildUrlExpression: query params', () => {
         missingQueryParams: ['id'],
       }),
     ).toThrow(/getClusterUsageMetrics.*\bid\b.*queryParameters/);
+  });
+});
+
+describe('renderEventualWait: witness query params (#854 review)', () => {
+  const witness = {
+    operationId: 'getWidget',
+    method: 'GET',
+    pathTemplate: '/widgets/state',
+    predicate: { path: 'state', equals: 'READY' },
+  };
+
+  it("sends the witness operation's required query params", () => {
+    const out = renderEventualWait(
+      {
+        state: 'WidgetReady',
+        witness: {
+          ...witness,
+          queryParams: [{ name: 'view', value: { kind: 'literal', value: 'FULL' } }],
+        },
+      },
+      0,
+    ).join('\n');
+    expect(out).toMatch(
+      /const witnessUrl = baseUrl \+ `\/widgets\/state` \+ '\?' \+ new URLSearchParams\(\{ "view": "FULL" \}\)/,
+    );
+  });
+
+  it('refuses a witness whose required query param has no value', () => {
+    expect(() =>
+      renderEventualWait(
+        { state: 'WidgetReady', witness: { ...witness, missingQueryParams: ['since'] } },
+        0,
+      ),
+    ).toThrow(MissingQueryParamsError);
   });
 });

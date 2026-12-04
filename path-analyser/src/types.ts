@@ -655,6 +655,11 @@ export interface EventualWaitSpec {
     predicate: WitnessPredicate;
     waitUpToMs?: number;
     pollIntervalMs?: number;
+    /** Required query params of the witness op, resolved like a step's
+     *  (#843, #854 review). See {@link RequestStep.queryParams}. */
+    queryParams?: { name: string; value: QueryParamValue }[];
+    /** See {@link RequestStep.missingQueryParams}. */
+    missingQueryParams?: string[];
   };
 }
 

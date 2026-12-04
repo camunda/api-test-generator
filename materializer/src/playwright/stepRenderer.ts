@@ -352,7 +352,7 @@ export function renderEventualWait(wait: EventualWaitSpec, idx: number): string[
   const respVar = `witnessResp${idx + 1}`;
   out.push(`  // Wait for ${wait.state} (eventual; witness: ${w.operationId})`);
   out.push(`  {`);
-  out.push(`    const witnessUrl = baseUrl + ${buildUrlExpression(w.pathTemplate)};`);
+  out.push(`    const witnessUrl = baseUrl + ${buildUrlExpression(w.pathTemplate, w)};`);
   out.push(`    const headers = await authHeaders();`);
   const optionFields: string[] = [
     `method: '${w.method.toUpperCase()}'`,
