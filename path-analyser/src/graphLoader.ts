@@ -20,7 +20,12 @@ import {
   loadRuntimeStatesAbox,
   loadSemanticsAbox,
 } from './ontology/loader.js';
-import type { DomainSemantics, OperationGraph, OperationNode } from './types.js';
+import type {
+  DomainSemantics,
+  OperationGraph,
+  OperationNode,
+  RequiredQueryParameter,
+} from './types.js';
 
 class DomainSemanticsValidationFailure extends Error {
   constructor(message: string) {
@@ -62,7 +67,7 @@ interface RawOp {
   parameters?: Array<{
     name?: string;
     location?: string;
-    schema?: { semanticType?: string };
+    schema?: { semanticType?: string; type?: string; format?: string; enum?: unknown[] };
     semanticType?: string;
     required?: boolean;
   }>;
@@ -938,6 +943,7 @@ function normalizeOp(
       : undefined,
     responseLeafPaths: normalizedResponseLeafPaths,
     pathParameters: extractPathParameters(op),
+    requiredQueryParameters: extractRequiredQueryParameters(op),
     optionalSubShapes: optionalSubShapes.length ? optionalSubShapes : undefined,
     responseSemanticLeaves: responseLeaves.length ? responseLeaves : undefined,
     requestBodySemantics: extractRequestBodySemantics(op),
@@ -1355,6 +1361,29 @@ function detectSemanticsDrift(
   // `configs/<name>/regression-invariants.test.ts` as a build-time
   // belt-and-braces check.
   return drift;
+}
+
+/**
+ * The operation's REQUIRED query parameters with what the planner needs to
+ * pick a value for them (#843). Exported for the Layer-2 planner fixture.
+ */
+export function extractRequiredQueryParameters(
+  op: Pick<RawOp, 'parameters'>,
+): RequiredQueryParameter[] | undefined {
+  if (!Array.isArray(op.parameters)) return undefined;
+  const out: RequiredQueryParameter[] = [];
+  for (const p of op.parameters) {
+    if (!p || p.location !== 'query' || p.required !== true || typeof p.name !== 'string') continue;
+    const param: RequiredQueryParameter = { name: p.name };
+    if (typeof p.schema?.type === 'string') param.type = p.schema.type;
+    if (typeof p.schema?.format === 'string') param.format = p.schema.format;
+    const values = Array.isArray(p.schema?.enum)
+      ? p.schema.enum.filter((v): v is string => typeof v === 'string')
+      : [];
+    if (values.length > 0) param.enum = values;
+    out.push(param);
+  }
+  return out.length ? out : undefined;
 }
 
 function extractPathParameters(op: RawOp): { name: string; semanticType?: string }[] | undefined {

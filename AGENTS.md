@@ -49,7 +49,7 @@ npm workspaces monorepo. Node `>=22`.
 | `tests/regression/` | Layer-3 invariants over the bundled-spec pipeline output |
 | `configs/` | Per-target generator configs (one directory per named config) |
 | `configs/camunda-oca/spec-pin.json` | Pinned upstream `specRef` + `expectedSpecHash` for the camunda-oca config |
-| `configs/camunda-oca/{domain-semantics,filter-providers,request-defaults}.json` | Domain rules, value providers, and request-body defaults for camunda-oca |
+| `configs/camunda-oca/{domain-semantics,filter-providers,request-defaults}.json` | Domain rules, value providers, and request-body defaults for camunda-oca. `request-defaults.json` → `queryParameters.<operationId>.<name>` holds the values for required query params in positive tests: a literal, or `{ "now": "<ISO-8601 duration>" }` computed when the test runs (an enum falls back to its first value; any other required param without a value fails generation unless the operation is suppressed) |
 | `configs/camunda-oca/fixtures/` | Deployment-artifact fixture registry + BPMN/DMN/Form files for camunda-oca (#221 / Lift 11) |
 | `configs/camunda-hub/spec-pin.json` | Pinned `specRef` (a `camunda/camunda-hub` SHA) + `expectedSpecHash` for camunda-hub. **Local-bundle mode — see Spec pin.** |
 | `configs/camunda-hub/positive-suppress.json` | Per-op positive-suite suppressions for camunda-hub (upstream-blocked / opt-in ops), each with an optional `knownIssue { summary, url }` surfaced in the nightly |

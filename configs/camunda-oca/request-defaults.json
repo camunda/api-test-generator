@@ -7,6 +7,12 @@
     "fetchVariable": ["*"],
     "tenantIds": null
   },
+  "queryParameters": {
+    "changeClusterMode": { "mode": "RECOVERING" },
+    "changeClusterModeAsClusterAdmin": { "mode": "RECOVERING" },
+    "getGlobalJobStatistics": { "from": { "now": "-P1D" }, "to": { "now": "PT1H" } },
+    "getUsageMetrics": { "startTime": { "now": "-P1D" }, "endTime": { "now": "PT1H" } }
+  },
   "operations": {
     "activateJobs": {
       "worker": "pw-generator",

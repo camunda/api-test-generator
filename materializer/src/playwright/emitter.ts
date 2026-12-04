@@ -550,7 +550,7 @@ function renderScenarioTest(
   }
   requestPlan.forEach((step: RequestStep, idx: number) => {
     const varName = `resp${idx + 1}`;
-    const urlExpr = buildUrlExpression(step.pathTemplate);
+    const urlExpr = buildUrlExpression(step.pathTemplate, step);
     const method = step.method.toLowerCase();
     const isFinal = idx === requestPlan.length - 1;
     const hasShape = Array.isArray(s.responseShapeFields) && s.responseShapeFields.length > 0;
@@ -614,7 +614,7 @@ function renderScenarioTest(
         body: bodyIndented,
         ...extras,
         // Additional context vars used by the deploymentGateway template:
-        url: buildUrlExpression(step.pathTemplate),
+        url: buildUrlExpression(step.pathTemplate, step),
         expectedStatus: String(step.expect.status),
       };
       const rendered = renderRoleCallSite(roleMatch.bundle, scope);
