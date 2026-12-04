@@ -54,6 +54,36 @@ describe('graph loader: required query parameters', () => {
     ]);
   });
 
+  it('keeps numeric and boolean enum values as their query-string form (#854 review)', () => {
+    const params = extractRequiredQueryParameters({
+      parameters: [
+        {
+          name: 'level',
+          location: 'query',
+          required: true,
+          schema: { type: 'integer', enum: [1, 2] },
+        },
+        {
+          name: 'flag',
+          location: 'query',
+          required: true,
+          schema: { type: 'boolean', enum: [true] },
+        },
+        {
+          name: 'odd',
+          location: 'query',
+          required: true,
+          schema: { type: 'string', enum: [null, 'a'] },
+        },
+      ],
+    });
+    expect(params).toEqual([
+      { name: 'level', type: 'integer', enum: ['1', '2'] },
+      { name: 'flag', type: 'boolean', enum: ['true'] },
+      { name: 'odd', type: 'string', enum: ['a'] },
+    ]);
+  });
+
   it('returns undefined when there is no required query param', () => {
     expect(extractRequiredQueryParameters({ parameters: [] })).toBeUndefined();
     expect(extractRequiredQueryParameters({})).toBeUndefined();

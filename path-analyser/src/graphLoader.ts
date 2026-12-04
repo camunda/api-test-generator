@@ -1377,8 +1377,16 @@ export function extractRequiredQueryParameters(
     const param: RequiredQueryParameter = { name: p.name };
     if (typeof p.schema?.type === 'string') param.type = p.schema.type;
     if (typeof p.schema?.format === 'string') param.format = p.schema.format;
+    // A query string carries every value as text, so a numeric or boolean
+    // enum value is kept in its string form (`1`, `true`); null and other
+    // non-primitives are not sendable values and are dropped.
     const values = Array.isArray(p.schema?.enum)
-      ? p.schema.enum.filter((v): v is string => typeof v === 'string')
+      ? p.schema.enum
+          .filter(
+            (v): v is string | number | boolean =>
+              typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean',
+          )
+          .map(String)
       : [];
     if (values.length > 0) param.enum = values;
     out.push(param);

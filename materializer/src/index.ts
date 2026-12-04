@@ -35,6 +35,7 @@ import { buildCoverage, type CoverageResult, templateOutputDir } from './coverag
 import { buildCoverageSummary, loadSpecOperationIds } from './coverageSummary.js';
 import { type CsharpOperationMap, createCsharpEmitter } from './csharp-sdk/emitter.js';
 import { materializeCsharpSupport } from './csharp-sdk/materialize-support.js';
+import { EmissionFailures } from './emissionFailures.js';
 import { createJsSdkEmitter } from './js-sdk/emitter.js';
 import { materializeSdkSupport } from './js-sdk/materialize-support.js';
 import { OperationMapJsonSource } from './js-sdk/sdk-mapping.js';
@@ -749,6 +750,9 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
     // scenario-template lifecycle suite). Should be empty on a healthy
     // spec; a non-empty set surfaces planner / coverage drift.
     const emittedFeatureOpIds = new Set<string>();
+    // Per-file errors: most are warned and skipped, a missing required query
+    // value fails the run after both loops (see EmissionFailures).
+    const emissionFailures = new EmissionFailures();
     for (const f of files) {
       try {
         const content = await fs.readFile(path.join(featureDir, f), 'utf8');
@@ -765,8 +769,7 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
         emittedFeatureOpIds.add(parsed.endpoint.operationId);
         count++;
       } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        console.warn('Skipping file (parse/emission failed):', f, msg);
+        emissionFailures.record(f, 'feature', e);
       }
     }
     // Issue #105: also materialise optional sub-shape variant scenarios
@@ -799,10 +802,10 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
         await writeEmitted(emitter, parsed, buildCtx(parsed.endpoint.operationId, 'variant'));
         variantCount++;
       } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        console.warn('Skipping variant file (parse/emission failed):', f, msg);
+        emissionFailures.record(f, 'variant', e);
       }
     }
+    emissionFailures.throwIfFatal();
     // Template-derived suites (Lift 22 / #270; extended in #280 with
     // EntityLifecycle, #305 with UpdatedFieldVisibleOnReadBack +
     // StateTransitionVisibleAfterAction). One Playwright suite per

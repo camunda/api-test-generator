@@ -46,6 +46,26 @@ export function buildUrlExpression(
 }
 
 /**
+ * A positive step whose operation has a required query parameter the planner
+ * found no value for (#843). The materializer treats it as fatal rather than
+ * skipping the suite like other emission errors (see `EmissionFailures`).
+ */
+export class MissingQueryParamsError extends Error {
+  readonly operationId: string;
+  readonly params: readonly string[];
+  constructor(operationId: string, params: readonly string[]) {
+    super(
+      `${operationId}: required query parameter(s) ${params.join(', ')} have no value. ` +
+        `Add them to configs/<config>/request-defaults.json → queryParameters.${operationId} ` +
+        '(a literal, or { "now": "<ISO-8601 duration>" }), or suppress the operation in positive-suppress.json.',
+    );
+    this.name = 'MissingQueryParamsError';
+    this.operationId = operationId;
+    this.params = params;
+  }
+}
+
+/**
  * The ` + '?' + new URLSearchParams({...}).toString()` suffix for a step's
  * required query params (#843), or '' when it has none. A `now` value is an
  * expression evaluated when the test runs, not a literal frozen at
@@ -56,11 +76,7 @@ function queryStringExpression(
   query: Pick<RequestStep, 'operationId' | 'queryParams' | 'missingQueryParams'> | undefined,
 ): string {
   if (query?.missingQueryParams?.length) {
-    throw new Error(
-      `${query.operationId}: required query parameter(s) ${query.missingQueryParams.join(', ')} have no value. ` +
-        `Add them to configs/<config>/request-defaults.json → queryParameters.${query.operationId} ` +
-        '(a literal, or { "now": "<ISO-8601 duration>" }), or suppress the operation in positive-suppress.json.',
-    );
+    throw new MissingQueryParamsError(query.operationId, query.missingQueryParams);
   }
   const params = query?.queryParams ?? [];
   if (params.length === 0) return '';
