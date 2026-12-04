@@ -2498,6 +2498,10 @@ function tryProducerChainVariant(args: {
  *   `producerBound`, chain-extracted values would be preferable but
  *   are not reachable for endpoints whose producer-chain BFS could not
  *   satisfy.
+ * - `externalBoundary`: `undefined`, so the variant is skipped. The
+ *   entity is minted outside the API, so a placeholder references
+ *   nothing the server knows and the request fails (e.g. Hub's
+ *   `targets[].environmentKey`).
  */
 function resolveFallbackValue(
   bound: ReturnType<typeof bindSemanticInput>,
@@ -2506,5 +2510,6 @@ function resolveFallbackValue(
 ): string | undefined {
   if (bound.classification === 'clientMintedAttribute') return bound.value;
   if (bound.classification === 'serverEmergent') return bound.value;
+  if (bound.classification === 'externalBoundary') return undefined;
   return `${camelLower(semantic)}_${deterministicSuffix(`vc:opt:${endpointOpId}:${semantic}`)}`;
 }
