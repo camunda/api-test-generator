@@ -84,6 +84,22 @@ describe('EmissionFailures', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it('reports a lifecycle template skipped for a missing query value too', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const failures = new EmissionFailures();
+    failures.record('Group.json', 'template', new MissingQueryParamsError('getGroup', ['view']));
+    failures.record('User.json', 'template', new Error('bad template JSON'));
+    expect(String(warn.mock.calls[0]?.[0])).toContain('Skipping template suite');
+    expect(warn).toHaveBeenCalledWith(
+      'Skipping template file (parse/emission failed):',
+      'User.json',
+      'bad template JSON',
+    );
+    expect(failures.skippedForMissingQueryParams()).toEqual([
+      { file: 'Group.json', kind: 'template', operationId: 'getGroup', params: ['view'] },
+    ]);
+  });
+
   it('keeps the plain warn-and-skip for any other emission error', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const failures = new EmissionFailures();

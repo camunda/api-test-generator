@@ -79,6 +79,13 @@ export interface EmitTemplateSuitesOptions {
    * `validateResponse`, like the per-endpoint feature specs. Omitted: no body validation.
    */
   validatedRoutes?: ReadonlySet<string>;
+  /**
+   * Called for a template file that fails to parse or emit (#854 review); the
+   * file is skipped either way. The materializer passes its EmissionFailures
+   * so these are reported with the feature and variant failures. Without it,
+   * the plain warning is logged.
+   */
+  onError?: (file: string, error: unknown) => void;
 }
 
 /** The key {@link EmitTemplateSuitesOptions.validatedRoutes} uses for a route and expected status. */
@@ -233,8 +240,12 @@ export async function emitTemplateSuites(opts: EmitTemplateSuitesOptions): Promi
       await fs.writeFile(outPath, source, 'utf8');
       written.push(outPath);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      console.warn('Skipping template file (parse/emission failed):', f, msg);
+      if (opts.onError) {
+        opts.onError(f, e);
+      } else {
+        const msg = e instanceof Error ? e.message : String(e);
+        console.warn('Skipping template file (parse/emission failed):', f, msg);
+      }
     }
   }
   return written;

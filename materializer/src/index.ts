@@ -31,7 +31,12 @@ import {
 import { getEmitterRoleForOperation } from 'path-analyser/ontology/operationRoles';
 import type { EndpointScenarioCollection, GlobalContextSeed } from 'path-analyser/types';
 import { parseCliArgs } from './cli-args.js';
-import { buildCoverage, type CoverageResult, templateOutputDir } from './coverage.js';
+import {
+  buildCoverage,
+  type CoverageResult,
+  reconcileCoverageWithEmittedSpecs,
+  templateOutputDir,
+} from './coverage.js';
 import { buildCoverageSummary, loadSpecOperationIds } from './coverageSummary.js';
 import { type CsharpOperationMap, createCsharpEmitter } from './csharp-sdk/emitter.js';
 import { materializeCsharpSupport } from './csharp-sdk/materialize-support.js';
@@ -806,7 +811,6 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
         emissionFailures.record(f, 'variant', e);
       }
     }
-    emissionFailures.reportSummary();
     // Template-derived suites (Lift 22 / #270; extended in #280 with
     // EntityLifecycle, #305 with UpdatedFieldVisibleOnReadBack +
     // StateTransitionVisibleAfterAction). One Playwright suite per
@@ -844,10 +848,24 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
           globalContextSeeds: seedsArg,
           clientMintedFixtures: readClientMintedFixtures(emitterConfig),
           validatedRoutes,
+          onError: (f, e) => emissionFailures.record(f, 'template', e),
         });
         lifecycleCount += written.length;
       }
+      // Template coverage was computed before emission and suppressed the
+      // covered operations' feature specs. Claim only lifecycle specs that
+      // were actually written: an operation whose template failed to emit has
+      // no test, so it must show as unmapped (#854 review).
+      const reconciled = await reconcileCoverageWithEmittedSpecs(coverage, outDir);
+      coverage = reconciled.coverage;
+      if (reconciled.dropped.length > 0) {
+        const ops = [...new Set(reconciled.dropped.map((d) => d.operationId))].sort();
+        console.warn(
+          `⚠ ${ops.length} operation(s) lost template coverage because their lifecycle spec was not written; reported as unmapped: ${ops.join(', ')}`,
+        );
+      }
     }
+    emissionFailures.reportSummary();
     // #335: build a deterministic coverage summary alongside the raw
     // suppression set / entries. The summary block answers "how many
     // operations in the spec are covered, by what kind of suite, and

@@ -2,7 +2,10 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { buildCoverage } from '../../materializer/src/coverage.ts';
+import {
+  buildCoverage,
+  reconcileCoverageWithEmittedSpecs,
+} from '../../materializer/src/coverage.ts';
 
 /**
  * Coverage extractor unit tests (#331 / PR #332).
@@ -125,5 +128,88 @@ describe('buildCoverage (#331)', () => {
 
     expect(result.suppressedOpIds.size).toBe(0);
     expect(result.entries).toEqual([]);
+  });
+});
+
+/**
+ * Template coverage must only claim a lifecycle spec that was actually
+ * written (#854 review). Coverage is computed from the planner's template
+ * scenarios BEFORE emission and suppresses the covered operations' feature
+ * specs; if a lifecycle file then fails to emit, those operations had no
+ * test at all yet still counted as covered, so they never reached
+ * `unmappedOperations`. Reconciling against the files on disk drops them from
+ * coverage, so the summary reports them as unmapped.
+ */
+describe('reconcileCoverageWithEmittedSpecs (#854 review)', () => {
+  let suiteDir: string;
+
+  beforeEach(async () => {
+    suiteDir = await fs.mkdtemp(path.join(os.tmpdir(), 'coverage-reconcile-'));
+  });
+
+  afterEach(async () => {
+    await fs.rm(suiteDir, { recursive: true, force: true });
+  });
+
+  const entry = (operationId: string, subject: string) => ({
+    operationId,
+    template: 'EntityLifecycle',
+    appliesToKind: 'Entity',
+    aboxRow: subject,
+    stepKind: 'invoke' as const,
+    emittedSpec: path.join('templates', 'EntityLifecycle', `${subject}.lifecycle.spec.ts`),
+  });
+
+  async function writeSpec(subject: string) {
+    const dir = path.join(suiteDir, 'templates', 'EntityLifecycle');
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, `${subject}.lifecycle.spec.ts`), '// spec');
+  }
+
+  test('drops entries whose lifecycle spec was not written and recomputes the suppressed set', async () => {
+    await writeSpec('User');
+    const coverage = {
+      entries: [
+        entry('createUser', 'User'),
+        entry('createGroup', 'Group'),
+        entry('getGroup', 'Group'),
+      ],
+      suppressedOpIds: new Set(['createUser', 'createGroup', 'getGroup']),
+    };
+    const { coverage: reconciled, dropped } = await reconcileCoverageWithEmittedSpecs(
+      coverage,
+      suiteDir,
+    );
+    expect(reconciled.entries.map((e) => e.operationId)).toEqual(['createUser']);
+    expect([...reconciled.suppressedOpIds]).toEqual(['createUser']);
+    expect(dropped.map((e) => e.operationId)).toEqual(['createGroup', 'getGroup']);
+  });
+
+  test('keeps an operation covered when another of its lifecycle specs exists', async () => {
+    await writeSpec('User');
+    const coverage = {
+      entries: [entry('getTenant', 'Group'), entry('getTenant', 'User')],
+      suppressedOpIds: new Set(['getTenant']),
+    };
+    const { coverage: reconciled, dropped } = await reconcileCoverageWithEmittedSpecs(
+      coverage,
+      suiteDir,
+    );
+    expect([...reconciled.suppressedOpIds]).toEqual(['getTenant']);
+    expect(dropped).toHaveLength(1);
+  });
+
+  test('changes nothing when every lifecycle spec exists', async () => {
+    await writeSpec('User');
+    const coverage = {
+      entries: [entry('createUser', 'User')],
+      suppressedOpIds: new Set(['createUser']),
+    };
+    const { coverage: reconciled, dropped } = await reconcileCoverageWithEmittedSpecs(
+      coverage,
+      suiteDir,
+    );
+    expect(reconciled.entries).toEqual(coverage.entries);
+    expect(dropped).toEqual([]);
   });
 });

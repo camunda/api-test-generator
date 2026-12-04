@@ -172,6 +172,40 @@ export async function buildCoverage(opts: BuildCoverageOptions): Promise<Coverag
   };
 }
 
+/**
+ * Keep only the coverage entries whose lifecycle spec was actually written
+ * under `suiteDir` (#854 review). `buildCoverage` runs on the planner's
+ * template scenarios BEFORE emission, and its suppressed set removes the
+ * covered operations' feature specs. A template file that then fails to emit
+ * would leave those operations with no test while still counted as covered,
+ * so they never reached `unmappedOperations`. Dropping such entries (and
+ * recomputing the suppressed set from what remains) makes the summary report
+ * them as unmapped. Returns the dropped entries for logging.
+ */
+export async function reconcileCoverageWithEmittedSpecs(
+  coverage: CoverageResult,
+  suiteDir: string,
+): Promise<{ coverage: CoverageResult; dropped: CoverageEntry[] }> {
+  const exists = new Map<string, boolean>();
+  const kept: CoverageEntry[] = [];
+  const dropped: CoverageEntry[] = [];
+  for (const e of coverage.entries) {
+    let present = exists.get(e.emittedSpec);
+    if (present === undefined) {
+      present = await fs
+        .access(path.join(suiteDir, e.emittedSpec))
+        .then(() => true)
+        .catch(() => false);
+      exists.set(e.emittedSpec, present);
+    }
+    (present ? kept : dropped).push(e);
+  }
+  return {
+    coverage: { entries: kept, suppressedOpIds: new Set(kept.map((e) => e.operationId)) },
+    dropped,
+  };
+}
+
 async function loadSuppressionMap(
   templatesAboxPath: string | undefined,
 ): Promise<Map<string, boolean>> {
