@@ -7,10 +7,15 @@ import {
 
 /**
  * The materializer's feature and variant loops catch every per-file error,
- * warn and skip the file. A required query parameter without a value must
- * not be skipped that way: the suite would silently disappear instead of
- * failing generation (#854 review). `EmissionFailures` keeps the
- * warn-and-skip behaviour for other errors and makes this one fatal.
+ * warn and skip the file. A required query parameter without a value skips
+ * only that operation's suite, never the whole run: the nightlies and the Hub
+ * PR check generate from the latest upstream spec, so a new unconfigured
+ * parameter must not stop every other test. It is reported instead: a
+ * dedicated warning naming the operation and where to configure it, a
+ * summary after both loops, and the operation shows in coverage.json
+ * `unmappedOperations` (no feature spec emitted), which the Hub coverage
+ * check, the Hub PR check's coverage-gap tracking and the pinned invariants
+ * read (#854 review).
  */
 
 afterEach(() => {
@@ -31,7 +36,7 @@ describe('MissingQueryParamsError', () => {
 });
 
 describe('EmissionFailures', () => {
-  it('fails after the loop for a missing query value, naming file and operation', () => {
+  it('skips only the suite with a missing query value, with a dedicated warning', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const failures = new EmissionFailures();
     failures.record(
@@ -39,19 +44,47 @@ describe('EmissionFailures', () => {
       'feature',
       new MissingQueryParamsError('getThing', ['id']),
     );
+    expect(warn).toHaveBeenCalledTimes(1);
+    const [prefix, file, msg] = warn.mock.calls[0];
+    expect(prefix).toContain('required query parameter without a value');
+    expect(file).toBe('get--thing-scenarios.json');
+    expect(String(msg)).toMatch(/getThing.*\bid\b.*queryParameters\.getThing/);
+  });
+
+  it('summarises every skipped operation after the loops, and never throws', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const failures = new EmissionFailures();
+    failures.record('a-scenarios.json', 'feature', new MissingQueryParamsError('getThing', ['id']));
     failures.record(
-      'get--other-scenarios.json',
+      'b-scenarios.json',
       'variant',
       new MissingQueryParamsError('getOther', ['from', 'to']),
     );
-    expect(warn).not.toHaveBeenCalled();
-    expect(() => failures.throwIfFatal()).toThrow(/get--thing-scenarios\.json.*getThing.*\bid\b/s);
-    expect(() => failures.throwIfFatal()).toThrow(
-      /get--other-scenarios\.json.*getOther.*from, to/s,
+    expect(failures.skippedForMissingQueryParams()).toEqual([
+      { file: 'a-scenarios.json', kind: 'feature', operationId: 'getThing', params: ['id'] },
+      {
+        file: 'b-scenarios.json',
+        kind: 'variant',
+        operationId: 'getOther',
+        params: ['from', 'to'],
+      },
+    ]);
+    const warn = vi.mocked(console.warn);
+    warn.mockClear();
+    expect(() => failures.reportSummary()).not.toThrow();
+    expect(String(warn.mock.calls[0]?.[0])).toMatch(
+      /2 positive suite\(s\) skipped.*getThing.*getOther/s,
     );
   });
 
-  it('keeps warn-and-skip for any other emission error', () => {
+  it('prints no summary when nothing was skipped for a missing query value', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const failures = new EmissionFailures();
+    failures.reportSummary();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('keeps the plain warn-and-skip for any other emission error', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const failures = new EmissionFailures();
     failures.record(
@@ -70,6 +103,6 @@ describe('EmissionFailures', () => {
       'b-scenarios.json',
       'not an Error',
     );
-    expect(() => failures.throwIfFatal()).not.toThrow();
+    expect(failures.skippedForMissingQueryParams()).toEqual([]);
   });
 });

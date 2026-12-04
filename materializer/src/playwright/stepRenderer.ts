@@ -47,8 +47,8 @@ export function buildUrlExpression(
 
 /**
  * A positive step whose operation has a required query parameter the planner
- * found no value for (#843). The materializer treats it as fatal rather than
- * skipping the suite like other emission errors (see `EmissionFailures`).
+ * found no value for (#843). The materializer skips that suite with a
+ * dedicated warning and a summary (see `EmissionFailures`).
  */
 export class MissingQueryParamsError extends Error {
   readonly operationId: string;

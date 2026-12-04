@@ -750,8 +750,9 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
     // scenario-template lifecycle suite). Should be empty on a healthy
     // spec; a non-empty set surfaces planner / coverage drift.
     const emittedFeatureOpIds = new Set<string>();
-    // Per-file errors: most are warned and skipped, a missing required query
-    // value fails the run after both loops (see EmissionFailures).
+    // Per-file errors skip that file and the run goes on; a missing required
+    // query value gets its own warning and a summary after both loops (see
+    // EmissionFailures).
     const emissionFailures = new EmissionFailures();
     for (const f of files) {
       try {
@@ -805,7 +806,7 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
         emissionFailures.record(f, 'variant', e);
       }
     }
-    emissionFailures.throwIfFatal();
+    emissionFailures.reportSummary();
     // Template-derived suites (Lift 22 / #270; extended in #280 with
     // EntityLifecycle, #305 with UpdatedFieldVisibleOnReadBack +
     // StateTransitionVisibleAfterAction). One Playwright suite per
