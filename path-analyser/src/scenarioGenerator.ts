@@ -2178,6 +2178,14 @@ export function generateOptionalSubShapeVariants(
       const variantKey = `${subShape.rootPath}::${leaf.fieldPath}::${leaf.semantic}`;
       if (seenVariantKeys.has(variantKey)) continue;
 
+      // Skip an external-entity identifier (`externalBoundary`, e.g. Hub's
+      // `targets[].environmentKey`). The entity is minted outside the API and
+      // has no authoritative producer (one would classify it `producerBound`),
+      // so a chain could only extract from a response echo, and a placeholder
+      // references nothing the server knows. Either way the request fails.
+      const leafClass = classifySemantic(leaf.semantic, graph);
+      if (leafClass === 'externalBoundary') continue;
+
       // Resolve producer candidates. When authoritative (provider:true)
       // producers exist, use them exclusively — `tryProducerChainVariant`'s
       // Pass 1 overlap heuristic would otherwise select an incidental
@@ -2243,7 +2251,7 @@ export function generateOptionalSubShapeVariants(
       // source. Class-scoped by construction: it covers every
       // clientMintedAttribute semantic (Tag, BusinessId, HistoryItemId,
       // LoopIterationId) and any future one, not just `Tag`.
-      const leafIsClientMinted = classifySemantic(leaf.semantic, graph) === 'clientMintedAttribute';
+      const leafIsClientMinted = leafClass === 'clientMintedAttribute';
       const producerChain =
         producerCandidates.length && !leafIsClientMinted
           ? tryProducerChainVariant({

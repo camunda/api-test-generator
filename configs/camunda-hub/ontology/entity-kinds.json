@@ -13,6 +13,13 @@
     },
     {
       "@type": "EntityKind",
+      "name": "Environment",
+      "shape": "external-entity",
+      "identifiers": ["EnvironmentKey"],
+      "description": "An environment of the organization, identified by its server-minted environmentKey. Created in the Hub UI, not through this API, which only references it: as a credential target (createCredential / updateCredential targets[].environmentKey) and in the per-environment credential deployment routes."
+    },
+    {
+      "@type": "EntityKind",
       "name": "Workspace",
       "shape": "entity",
       "identifiers": ["WorkspaceKey"],
