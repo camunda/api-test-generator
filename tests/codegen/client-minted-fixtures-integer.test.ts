@@ -93,7 +93,25 @@ describe('support env.ts integerFromEnv', () => {
     expect(integerFromEnv(KEY)).toBe(1001);
   });
 
-  it.each([undefined, '', 'abc', '1.5'])('throws for %j, naming the variable', async (value) => {
+  it('accepts surrounding whitespace (a trailing newline from a file)', async () => {
+    process.env[KEY] = ' 12\n';
+    const { integerFromEnv } = await import('../../materializer/src/playwright/support/env.ts');
+    expect(integerFromEnv(KEY)).toBe(12);
+  });
+
+  // Number() would read these as integers (16, 1000, 3); only plain decimal
+  // digits are an integer here.
+  it.each([
+    undefined,
+    '',
+    'abc',
+    '1.5',
+    '0x10',
+    '1e3',
+    '0b11',
+    '+5',
+    '1 2',
+  ])('throws for %j, naming the variable', async (value) => {
     if (value !== undefined) process.env[KEY] = value;
     const { integerFromEnv } = await import('../../materializer/src/playwright/support/env.ts');
     expect(() => integerFromEnv(KEY)).toThrow(new RegExp(KEY));

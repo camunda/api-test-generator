@@ -74,7 +74,10 @@ export async function authHeaders(
  */
 export function integerFromEnv(name: string): number {
   const raw = process.env[name];
-  const value = raw === undefined || raw.trim() === '' ? Number.NaN : Number(raw);
+  // Plain decimal digits only (surrounding whitespace allowed): Number() alone
+  // would also read hex, binary and exponent forms ('0x10', '0b11', '1e3').
+  const trimmed = raw?.trim() ?? '';
+  const value = /^-?\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
   if (!Number.isSafeInteger(value)) {
     throw new Error(`${name} must be set to an integer, got ${JSON.stringify(raw)}`);
   }

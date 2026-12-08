@@ -85,7 +85,7 @@ function isGroup(v: string): v is EndOfRunGroup {
 function main(argv: string[]): void {
   const [configDir, command, ...rest] = argv;
   if (!configDir || !command)
-    throw new Error('usage: end-of-run-ops.ts <configDir> <pattern|list|pattern-op> …');
+    throw new Error('usage: end-of-run-ops.ts <configDir> <pattern|list|pattern-op|restores> …');
   const ops = loadEndOfRunOps(configDir);
   if (command === 'pattern' || command === 'list') {
     const groups = rest.filter(isGroup);
@@ -95,6 +95,12 @@ function main(argv: string[]): void {
       );
     }
     const ids = groupOperationIds(ops, groups);
+    // An empty group prints nothing: run-oca.sh treats an empty pattern as
+    // "nothing to hold back", rather than failing before its EXIT trap is set.
+    if (ids.length === 0) {
+      process.stdout.write('\n');
+      return;
+    }
     process.stdout.write(command === 'list' ? `${ids.join('\n')}\n` : `${titlePattern(ids)}\n`);
     return;
   }
