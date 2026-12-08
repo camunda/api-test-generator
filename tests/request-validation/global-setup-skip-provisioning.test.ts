@@ -36,6 +36,24 @@ describe('global-setup: RV_SKIP_FIXTURE_PROVISIONING', () => {
     );
   });
 
+  // The switch applies to every profile, rbac included: its setup creates the
+  // probe principals, roles and grants, which recovery mode refuses too.
+  it('skips the rbac setup as well, making no request', async () => {
+    process.env.RV_SKIP_FIXTURE_PROVISIONING = '1';
+    process.env.RV_PROFILE = 'rbac';
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const { default: globalSetup } = await import(
+      '../../request-validation/templates/support/global-setup.js'
+    );
+    await globalSetup();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(stderr.mock.calls.map((c) => String(c[0])).join('')).toContain(
+      'RV_SKIP_FIXTURE_PROVISIONING',
+    );
+  });
+
   it('does not skip without the switch', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no server in this test')));
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
