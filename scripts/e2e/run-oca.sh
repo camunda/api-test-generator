@@ -221,7 +221,12 @@ END_OF_RUN_DONE=""
 MERGE_REPORT="scripts/e2e/merge-playwright-report.py"
 
 admin_curl() { # curl args… — the admin credentials the suites use
-  if [ -n "$ADMIN_HEADER" ]; then curl -sS -H "$ADMIN_HEADER" "$@"; else curl -sS "$@"; fi
+  # Bound each request: a server that accepts the connection but never
+  # answers would otherwise block the polling loops below (their deadlines
+  # are only checked between requests) and the EXIT trap, until the CI job
+  # times out. The per-phase deadlines stay the overall limit.
+  local bound=(--connect-timeout 5 --max-time 30)
+  if [ -n "$ADMIN_HEADER" ]; then curl -sS "${bound[@]}" -H "$ADMIN_HEADER" "$@"; else curl -sS "${bound[@]}" "$@"; fi
 }
 
 partition_states() { # sorted distinct partition states, e.g. "recovering"
