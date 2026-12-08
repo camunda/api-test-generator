@@ -11981,6 +11981,38 @@ describeForThisConfig('bundled-spec invariants: end-of-run operations (#843)', (
   // The run-time selection: the --grep pattern run-oca.sh builds must match
   // the tests of exactly the listed operations, in both suites, so nothing
   // listed leaks into the normal run and nothing else is held back.
+  // The normal positive run's --grep-invert also applies to the lifecycle
+  // template suites. A lifecycle title matching the pattern would silently stop
+  // running everywhere, and a lifecycle step calling a listed operation would
+  // still change the shared cluster in the normal run; neither may happen.
+  it('no lifecycle template test matches the end-of-run pattern or calls a listed operation', () => {
+    const pattern = new RegExp(titlePattern([...listed]));
+    const templatesDir = join(GENERATED_TESTS_DIR, 'templates');
+    const files: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith('.lifecycle.spec.ts')) files.push(full);
+      }
+    };
+    walk(templatesDir);
+    expect(files.length, `no lifecycle specs under ${templatesDir}`).toBeGreaterThan(0);
+    const offenders: string[] = [];
+    for (const file of files) {
+      const rel = relative(GENERATED_TESTS_DIR, file);
+      const src = readFileSync(file, 'utf8');
+      for (const m of src.matchAll(/\btest\(\s*'([^']+)'/g)) {
+        if (pattern.test(` ${rel} ${m[1]}`))
+          offenders.push(`${rel}: '${m[1]}' matches the end-of-run pattern`);
+      }
+      for (const m of src.matchAll(/operationId: ['"]([^'"]+)['"]/g)) {
+        if (listed.has(m[1])) offenders.push(`${rel}: calls end-of-run operation ${m[1]}`);
+      }
+    }
+    expect([...new Set(offenders)]).toEqual([]);
+  });
+
   it("the end-of-run --grep pattern selects exactly the listed operations' tests", () => {
     const pattern = new RegExp(titlePattern([...listed]));
     const offenders: string[] = [];
