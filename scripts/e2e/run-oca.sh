@@ -10,8 +10,10 @@
 #                     pause/resume, then a runtime backup, RECOVERING mode, and
 #                     the cluster-mode and restore tests. They are left out of
 #                     steps 2–3 whatever STEPS says, and run only here, last,
-#                     even when an earlier step failed. Nothing talks to the
-#                     cluster after this step.
+#                     even when an earlier step failed (not after an interrupt).
+#                     Nothing talks to the cluster after this step, and it
+#                     leaves the cluster in recovery mode: recreate the stack
+#                     before another run. Not in the default STEPS; CI sets it.
 #
 # OCA (Camunda 8 REST API) uses HTTP Basic auth by default (demo/demo) for the
 # request-validation suite. The positive suite's vendored support module only
@@ -27,7 +29,9 @@
 #   BEARER_TOKEN=…                    (used by the positive suite if set)
 #   CLUSTER_ADMIN_BASIC_AUTH_USER=cluster-operator  CLUSTER_ADMIN_BASIC_AUTH_PASSWORD=cluster-secret
 #                                     (cluster-admin chain for /cluster/v2/*; empty → none)
-#   RV_PROFILES="unsecured"           STEPS="generate run curl end-of-run"  SKIP_POSITIVE=1
+#   RV_PROFILES="unsecured"           STEPS="generate run curl"  SKIP_POSITIVE=1
+#   (add end-of-run to STEPS to test the end-of-run operations; CI does. It leaves
+#    the cluster in recovery mode, so recreate the stack before the next run.)
 #   E2E_SOFT=1  (don't exit non-zero when the curl oracle finds mismatches)
 set -euo pipefail
 
@@ -39,7 +43,7 @@ CORE_URL="${CORE_URL:-http://localhost:8080}"
 OCA_USER="${OCA_USER:-demo}"
 OCA_PASS="${OCA_PASS:-demo}"
 RV_PROFILES="${RV_PROFILES:-unsecured}"
-STEPS="${STEPS:-generate run curl end-of-run}"
+STEPS="${STEPS:-generate run curl}"
 RV_DIR="generated/${CONFIG}/request-validation"
 OUT="test-results/e2e-${CONFIG}"; mkdir -p "$OUT"
 # Reporter env vars (PLAYWRIGHT_*_OUTPUT_FILE/_DIR) are resolved by Playwright
@@ -421,6 +425,8 @@ end_of_run() {
   # Nothing may talk to the cluster after this point: the last restore can
   # leave it in recovery mode (see the comment above).
   echo "▶ end of run done."
+  echo "⚠ the cluster may now be stuck in recovery mode (a second restore never completes); recreate it before another run, e.g.:"
+  echo "    docker compose -f docker/docker-compose.yml -f docker/docker-compose.rdbms-unified-config.yml down -v && … up -d --wait"
 }
 
 final_gate() {
@@ -435,10 +441,26 @@ final_gate() {
   return 0
 }
 
+# An interrupt (Ctrl-C, a cancelled CI job) must not run the end-of-run phase:
+# it would take backups, switch the cluster to recovery mode and restore it.
+# The signal traps record it and exit; on_exit then skips the phase.
+INTERRUPTED=""
+on_signal() { # name exit-code
+  INTERRUPTED="$1"
+  echo "✗ interrupted ($1): the end-of-run phase is skipped" >&2
+  exit "$2"
+}
+trap 'on_signal INT 130' INT
+trap 'on_signal TERM 143' TERM
+trap 'on_signal HUP 129' HUP
+
 on_exit() {
   local rc=$?
   trap - EXIT
   set +e
+  if [ -n "$INTERRUPTED" ]; then
+    exit "$rc"
+  fi
   if [ "$rc" -ne 0 ]; then
     echo "✗ the run stopped early (exit $rc); still running the end-of-run phase" >&2
   fi
