@@ -35,6 +35,16 @@ import {
 } from './global-setup';
 
 async function globalTeardown(): Promise<void> {
+  // scripts/e2e/run-oca.sh's end-of-run pass (#843) sets this, like it does
+  // for global-setup.ts: the cluster is in RECOVERING mode there, so cancelling
+  // the normal pass's leftover instances would fail. Leave them, and the state
+  // file, for a later run in processing mode.
+  if (process.env.RV_SKIP_FIXTURE_PROVISIONING === '1') {
+    process.stderr.write(
+      '[global-teardown] RV_SKIP_FIXTURE_PROVISIONING=1: cleanup state left for a later run.\n',
+    );
+    return;
+  }
   const here = path.dirname(fileURLToPath(import.meta.url));
   const statePath = path.resolve(here, '..', RUNTIME_KEY_CLEANUP_STATE_FILE);
 
