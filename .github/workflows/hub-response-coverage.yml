@@ -51,13 +51,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 1
           persist-credentials: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
           cache: 'npm'
@@ -248,7 +248,7 @@ jobs:
         run: printf '%s\n' "$HUB_REF" > coverage-report/hub-ref.txt
 
       - name: Upload report
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hub-coverage-report
           path: coverage-report/
@@ -271,7 +271,7 @@ jobs:
           cp coverage-report/page.html "coverage-report/hub-coverage-page-$d.html"
 
       - name: Upload the report page on its own
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hub-coverage-page-${{ steps.page-date.outputs.ymd }}
           path: coverage-report/hub-coverage-page-${{ steps.page-date.outputs.ymd }}.html
@@ -336,7 +336,7 @@ jobs:
         id: slack-notify
         if: always() && steps.message.outcome == 'success'
         continue-on-error: true
-        uses: slackapi/slack-github-action@v2
+        uses: slackapi/slack-github-action@91efab103c0de0a537f72a35f6b8cda0ee76bf0a # v2.1.1
         with:
           method: chat.postMessage
           token: ${{ steps.slack.outputs.SLACK_BOT_TOKEN }}
@@ -353,7 +353,7 @@ jobs:
         id: slack-agent-prs
         if: always() && steps.slack-notify.outputs.ts != '' && steps.agent-prs.outputs.text != ''
         continue-on-error: true
-        uses: slackapi/slack-github-action@v2
+        uses: slackapi/slack-github-action@91efab103c0de0a537f72a35f6b8cda0ee76bf0a # v2.1.1
         with:
           method: chat.postMessage
           token: ${{ steps.slack.outputs.SLACK_BOT_TOKEN }}
@@ -396,7 +396,7 @@ jobs:
         id: slack-ts-upload
         if: always() && steps.slack-ts.outcome == 'success'
         continue-on-error: true
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hub-coverage-slack-ts
           path: slack-ts/

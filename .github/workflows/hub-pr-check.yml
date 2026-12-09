@@ -297,14 +297,14 @@ jobs:
       affected_operation_ids: ${{ steps.parse.outputs.affected_operation_ids }}
     steps:
       - name: Checkout api-test-generator
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Download hub-suite Playwright reports
         id: reports
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: hub-suite-reports
           path: test-results/e2e-camunda-hub
@@ -338,7 +338,7 @@ jobs:
       # what the Claude Code CLI below needs.
       - name: Setup Node.js 22
         continue-on-error: true
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
 
@@ -1005,7 +1005,7 @@ jobs:
       # comes back empty, the Notify Slack step's `if` is false, and every
       # hub-suite failure since #495 has gone unreported to Slack.
       - name: Checkout api-test-generator
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
@@ -1614,7 +1614,7 @@ jobs:
           steps.slack-secrets.outputs.SLACK_BOT_TOKEN != '' &&
           ((needs.run.outputs.suites_ran != 'true' && needs.run.outputs.hub_start_failed != 'true') || steps.verdict-comment.outcome != 'success')
         continue-on-error: true
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
 
