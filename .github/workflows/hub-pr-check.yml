@@ -460,7 +460,7 @@ jobs:
       - name: Fetch Anthropic key from Vault
         id: vault
         continue-on-error: true
-        uses: hashicorp/vault-action@v4
+        uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
         with:
           url: ${{ secrets.VAULT_ADDR }}
           method: jwt
