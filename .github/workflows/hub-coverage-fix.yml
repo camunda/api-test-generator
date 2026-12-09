@@ -77,13 +77,13 @@ jobs:
       report_run_id: ${{ steps.report-run.outputs.run_id }}
     steps:
       - name: Checkout api-test-generator
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           # No GITHUB_TOKEN left in .git/config: the agent's push uses an explicit URL.
           persist-credentials: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
 
@@ -124,7 +124,7 @@ jobs:
           echo "Using coverage report run ${run_id}"
 
       - name: Download hub-coverage-report
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: hub-coverage-report
           path: ${{ env.REPORT_DIR }}
@@ -228,7 +228,7 @@ jobs:
       # instead; hand it the selection so it can post the gaps nobody attempted.
       - name: Upload the selection for the skipped-only report
         if: ${{ steps.select.outputs.count == '0' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: hub-coverage-fix-selection-${{ github.run_id }}
           path: ${{ github.workspace }}/selection.json
@@ -238,7 +238,7 @@ jobs:
       - name: Fetch Anthropic key from Vault
         id: vault
         if: ${{ steps.select.outputs.count != '0' }}
-        uses: hashicorp/vault-action@v4
+        uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
         with:
           url: ${{ secrets.VAULT_ADDR }}
           method: jwt
@@ -320,7 +320,7 @@ jobs:
       # --- Toolchain (same pins as triage-camunda-hub-nightly.yml; bump together) ----
       - name: Setup Go (for workspace-cli)
         if: ${{ steps.select.outputs.count != '0' }}
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: 'stable'
 
@@ -455,7 +455,7 @@ jobs:
       # agent can rewrite the files in its own workspace, but not an artifact that is already stored.
       - name: Save the pre-agent snapshot for the verify job
         if: ${{ steps.select.outputs.count != '0' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: hub-coverage-fix-pre-${{ github.run_id }}
           path: |
@@ -581,7 +581,7 @@ jobs:
       # --- Persist and show the result ------------------------------------------
       - name: Upload coverage-fix artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: hub-coverage-fix-${{ github.run_id }}
           path: |
@@ -630,17 +630,17 @@ jobs:
       id-token: write
     steps:
       - name: Checkout api-test-generator
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
 
       - name: Download the pre-agent snapshot
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: hub-coverage-fix-pre-${{ github.run_id }}
           path: ${{ runner.temp }}/pre
@@ -648,7 +648,7 @@ jobs:
       - name: Download the agent result
         id: result
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: hub-coverage-fix-${{ github.run_id }}
           path: ${{ runner.temp }}/post
@@ -842,7 +842,7 @@ jobs:
         id: weekly
         if: ${{ always() && env.DRY_RUN != 'true' && needs.fix.outputs.report_run_id != '' }}
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: hub-coverage-report
           path: ${{ runner.temp }}/weekly
@@ -914,7 +914,7 @@ jobs:
         id: slack-ts-artifact
         if: ${{ always() && env.DRY_RUN != 'true' && needs.fix.outputs.report_run_id != '' }}
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: hub-coverage-slack-ts
           path: ${{ runner.temp }}/slack-ts
@@ -959,7 +959,7 @@ jobs:
       - name: Reply in the weekly Slack thread
         if: ${{ always() && env.DRY_RUN != 'true' && steps.slack-ready.outputs.ts != '' && steps.slack-token.outputs.SLACK_BOT_TOKEN != '' }}
         continue-on-error: true
-        uses: slackapi/slack-github-action@v2
+        uses: slackapi/slack-github-action@91efab103c0de0a537f72a35f6b8cda0ee76bf0a # v2.1.1
         with:
           method: chat.postMessage
           token: ${{ steps.slack-token.outputs.SLACK_BOT_TOKEN }}
@@ -996,12 +996,12 @@ jobs:
       id-token: write
     steps:
       - name: Checkout api-test-generator
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
 
       - name: Download the selection
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: hub-coverage-fix-selection-${{ github.run_id }}
           path: ${{ runner.temp }}/sel
@@ -1009,7 +1009,7 @@ jobs:
       - name: Download the weekly report
         id: weekly
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: hub-coverage-report
           path: ${{ runner.temp }}/weekly
@@ -1064,7 +1064,7 @@ jobs:
 
       - name: Download the weekly Slack message id
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: hub-coverage-slack-ts
           path: ${{ runner.temp }}/slack-ts
@@ -1108,7 +1108,7 @@ jobs:
       - name: Reply in the weekly Slack thread
         if: ${{ steps.slack-ready.outputs.ts != '' && steps.slack-token.outputs.SLACK_BOT_TOKEN != '' }}
         continue-on-error: true
-        uses: slackapi/slack-github-action@v2
+        uses: slackapi/slack-github-action@91efab103c0de0a537f72a35f6b8cda0ee76bf0a # v2.1.1
         with:
           method: chat.postMessage
           token: ${{ steps.slack-token.outputs.SLACK_BOT_TOKEN }}
