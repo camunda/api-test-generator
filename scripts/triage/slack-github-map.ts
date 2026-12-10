@@ -145,7 +145,7 @@ export function needsLookup(items: Array<Record<string, unknown>>, key: string):
   return items.some((i) => typeof i[key] === 'string' && i[key] !== '');
 }
 
-function slackApi(token: string): SlackApi {
+export function slackApi(token: string): SlackApi {
   const headers = { Authorization: `Bearer ${token}` };
   return {
     async get(method, params) {
