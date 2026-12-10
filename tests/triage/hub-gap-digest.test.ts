@@ -91,6 +91,17 @@ describe('buildDigest', () => {
   it('escapes markup characters in the assignee', () => {
     expect(buildDigest([item({ assignee: 'a<b>' })], now).text).toContain('a&lt;b&gt;');
   });
+
+  it('tags the assignee in Slack when their GitHub login maps to a Slack user', () => {
+    const text = buildDigest([item({ assignee: 'Alice' })], now, '', { alice: 'U123' }).text;
+    expect(text).toContain('assigned to <@U123>');
+    expect(text).not.toContain('`Alice`');
+  });
+
+  it('names the assignee by login when they have no Slack mapping', () => {
+    const text = buildDigest([item({ assignee: 'alice' })], now, '', { bob: 'U999' }).text;
+    expect(text).toContain('assigned to `alice`');
+  });
 });
 
 describe('postDigest', () => {
@@ -357,6 +368,29 @@ describe('runDigest', () => {
     await expect(runDigest(h.deps)).rejects.toThrow('Digest incomplete');
     expect(h.posted).toEqual([]);
     expect(h.errors).toEqual([expect.stringContaining('SLACK_TOKEN is empty')]);
+  });
+
+  it('tags the assignee using the Slack lookup', async () => {
+    const h = harness({ slackIds: async () => ({ alice: 'U123' }) });
+    await runDigest(h.deps);
+    expect(h.posted[0]).toContain('assigned to <@U123>');
+  });
+
+  it('skips the Slack lookup when nothing overdue has an assignee', async () => {
+    let lookups = 0;
+    const h = harness({
+      listIssues: async () => ({
+        issues: [{ ...gapIssue(1, 100), assignee: '' }],
+        truncated: false,
+      }),
+      slackIds: async () => {
+        lookups++;
+        return {};
+      },
+    });
+    await runDigest(h.deps);
+    expect(lookups).toBe(0);
+    expect(h.posted[0]).toContain('unassigned');
   });
 
   it('does not need a Slack token when nothing is overdue', async () => {

@@ -8,6 +8,8 @@
 //
 // Runs under plain `node` (type stripping): no enums, no parameter properties.
 
+import { buildMap, mention, slackApi } from './slack-github-map.ts';
+
 export type HubPrState = 'open' | 'merged' | 'closed';
 
 export interface GapIssue {
@@ -53,7 +55,14 @@ export interface Digest {
 const COOKBOOK_URL =
   'https://github.com/camunda/api-test-generator/blob/main/docs/hub-pr-check-cookbook.md';
 
-export function buildDigest(items: Item[], now: Date, runUrl = ''): Digest {
+/** `slackIds` maps lowercase GitHub logins to Slack user ids (see slack-github-map.ts). An assignee
+ * found there is tagged; anyone else is named by login, as before. */
+export function buildDigest(
+  items: Item[],
+  now: Date,
+  runUrl = '',
+  slackIds: Record<string, string> = {},
+): Digest {
   const overdue = items
     .filter((i) => i.hubState === 'merged')
     .sort((a, b) => Date.parse(a.mergedAt) - Date.parse(b.mergedAt));
@@ -66,7 +75,8 @@ export function buildDigest(items: Item[], now: Date, runUrl = ''): Digest {
     `:hourglass_flowing_sand: *Generator fixes still pending for merged camunda-hub PRs* (${overdue.length})`,
   ];
   for (const i of overdue) {
-    const who = i.assignee ? `assigned to \`${esc(i.assignee)}\`` : 'unassigned';
+    const tag = mention(i.assignee, slackIds);
+    const who = !i.assignee ? 'unassigned' : `assigned to ${tag || `\`${esc(i.assignee)}\``}`;
     lines.push(
       `• <https://github.com/camunda/camunda-hub/pull/${i.hubPr}|camunda-hub#${i.hubPr}> merged ` +
         `${daysBetween(i.mergedAt, now)}d ago — <${i.url}|api-test-generator#${i.number}> still open ` +
@@ -248,6 +258,8 @@ export interface DigestDeps {
   now: Date;
   /** This workflow run's URL, linked at the end of the message. Empty when not running in Actions. */
   runUrl?: string;
+  /** GitHub login -> Slack user id, for tagging assignees. Fail-soft: {} means no one is tagged. */
+  slackIds?: (token: string) => Promise<Record<string, string>>;
 }
 
 /** Reads the tracked issues, closes the ones whose PR was closed unmerged, posts the overdue digest,
@@ -263,7 +275,11 @@ export async function runDigest(deps: DigestDeps): Promise<void> {
   const { items, failed } = await resolveItems(issues, deps.lookupPr);
   problems.push(...failed);
 
-  const digest = buildDigest(items, deps.now, deps.runUrl);
+  let digest = buildDigest(items, deps.now, deps.runUrl);
+  // The Slack lookup scans the workspace, so it runs only when there is someone to tag.
+  if (deps.slackIds && deps.slackToken && digest.overdue.some((i) => i.assignee)) {
+    digest = buildDigest(items, deps.now, deps.runUrl, await deps.slackIds(deps.slackToken));
+  }
 
   for (const i of digest.toClose) {
     deps.log(`camunda-hub#${i.hubPr} closed without merging: closing #${i.number}`);
@@ -326,6 +342,7 @@ async function main(): Promise<void> {
     error: (line) => console.error(line),
     now: new Date(),
     runUrl: runUrl(),
+    slackIds: (token) => buildMap(slackApi(token), env('SLACK_GITHUB_FIELD_ID')),
   });
 }
 
