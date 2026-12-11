@@ -463,6 +463,8 @@ export class C8ctlRequestContext implements APIRequestContext {
   private readonly transport: Transport;
   /** Commands still running, killed by dispose() so none outlives its test. */
   private readonly active = new Set<ChildProcess>();
+  /** Set by dispose(); later requests reject instead of spawning c8ctl. */
+  private disposed = false;
 
   constructor(t?: Transport) {
     this.transport = t ?? transport();
@@ -496,6 +498,7 @@ export class C8ctlRequestContext implements APIRequestContext {
     return this.send((options?.method ?? 'GET').toUpperCase(), urlOrRequest, options);
   }
   async dispose(): Promise<void> {
+    this.disposed = true;
     for (const child of this.active) child.kill('SIGKILL');
     this.active.clear();
   }
@@ -507,6 +510,12 @@ export class C8ctlRequestContext implements APIRequestContext {
   }
 
   private async send(method: string, url: string, options?: RequestOptions): Promise<APIResponse> {
+    // A poll that resumes after teardown (e.g. a test timed out mid-sleep) must
+    // not start a c8ctl process nobody will kill. Checked before anything
+    // async, so no command can be spawned once dispose() has run.
+    if (this.disposed) {
+      throw new Error(`c8ctl transport: ${method} ${url} after the request context was disposed`);
+    }
     const target = new URL(url);
     for (const [k, v] of paramEntries(options?.params)) target.searchParams.append(k, v);
     const { cli, routes } = this.transport;

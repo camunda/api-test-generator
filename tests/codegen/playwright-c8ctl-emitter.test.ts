@@ -476,6 +476,26 @@ describe('c8ctl transport: send() through a fake c8ctl', () => {
     expect(await r.json()).toMatchObject({ killed: true, signal: 'SIGKILL' });
   });
 
+  test('a request after dispose() rejects without spawning c8ctl', async () => {
+    const ctx = new C8ctlRequestContext(transport);
+    await ctx.dispose();
+    const calls = ['get', 'post', 'put', 'patch', 'delete', 'head'] as const;
+    for (const m of calls) {
+      await expect(ctx[m]('http://localhost:8080/v2/documents/hang')).rejects.toThrow(/disposed/);
+    }
+    await expect(ctx.fetch('http://localhost:8080/v2/documents/hang')).rejects.toThrow(/disposed/);
+  });
+
+  test('a poll that resumes after dispose() rejects instead of starting a command', async () => {
+    const ctx = new C8ctlRequestContext(transport);
+    const poll = (async () => {
+      await new Promise((r) => setTimeout(r, 100));
+      return ctx.get('http://localhost:8080/v2/documents/hang');
+    })();
+    await ctx.dispose();
+    await expect(poll).rejects.toThrow(/disposed/);
+  });
+
   test('fetch() rejects a Request object instead of throwing', async () => {
     const ctx = new C8ctlRequestContext(transport);
     await expect(ctx.fetch({ url: () => 'x' })).rejects.toThrow(/URL string/);
