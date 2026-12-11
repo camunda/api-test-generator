@@ -54,6 +54,13 @@ import {
 } from './playwright/materialize-support.js';
 import { loadRoleBundlesForActiveConfig } from './playwright/roleRenderer.js';
 import { emitTemplateSuites, loadValidatedRoutes } from './playwright/templateEmitter.js';
+import {
+  materializeC8ctlSupport,
+  PLAYWRIGHT_C8CTL_EMITTER_ID,
+  PlaywrightC8ctlEmitter,
+  rewriteTestImport,
+  usesPlaywrightRuntime,
+} from './playwright-c8ctl/emitter.js';
 import { createPythonSdkEmitter } from './python-sdk/emitter.js';
 import {
   materializePythonFixtures,
@@ -71,6 +78,7 @@ import { RoleHookConflictError, resolveRoleExtras } from './roleHookResolver.js'
 // pulled OCA-specific knowledge into a package that is supposed to be
 // config-agnostic.
 registerEmitter(PlaywrightEmitter);
+registerEmitter(PlaywrightC8ctlEmitter);
 // SDK emitters are registered inside run() after repoRoot is resolved so
 // they can load operation-map.json files from the spec/ directory. Keeping
 // them here (at module level) would require resolving the repo root before
@@ -585,7 +593,7 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
   let roleBundles: Map<string, LoadedRoleBundle> | undefined;
   let roleExtras: Map<string, Record<string, unknown>> | undefined;
   let getRoleForOperationFn: ((opId: string) => string | undefined) | undefined;
-  if (emitter.id === 'playwright') {
+  if (usesPlaywrightRuntime(emitter.id)) {
     const recordResponses =
       typeof emitterConfig.recordResponses === 'boolean' ? emitterConfig.recordResponses : false;
     const excludeSupportFiles = recordResponses ? undefined : ['recorder.ts'];
@@ -612,6 +620,12 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
     // here (rather than a separate npm script) so every codegen run produces
     // a runnable suite as a single artifact.
     await materializeResponseSchemas(outDir);
+  }
+  if (emitter.id === PLAYWRIGHT_C8CTL_EMITTER_ID) {
+    await materializeC8ctlSupport(
+      outDir,
+      path.join(getSpecBundleDir(repoRoot), 'rest-api.bundle.json'),
+    );
   }
   if (emitter.id === 'js-sdk') {
     await materializeSdkSupport(outDir);
@@ -640,7 +654,7 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
   // via `roleHooks`. Previously, the orchestrator hard-coded
   // deployment-gateway knowledge inline; now it delegates to
   // `RoleHookProvider`s registered against the SDK (see #233 Step 6).
-  if (emitter.id === 'playwright') {
+  if (usesPlaywrightRuntime(emitter.id)) {
     const domain = artifactViews
       ? { operationArtifactRules: artifactViews.operationArtifactRules }
       : undefined;
@@ -672,7 +686,7 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
   // (which carries `supportFilePath` and `supportIsTemplated`) is
   // structurally a superset of the SDK shape, so we feed it straight into
   // `materializeRoleSupportFiles` and the same map into ctx.roleBundles.
-  if (emitter.id === 'playwright' && roleBundles) {
+  if (usesPlaywrightRuntime(emitter.id) && roleBundles) {
     await materializeRoleSupportFiles(outDir, roleBundles, roleExtras);
   }
 
@@ -725,7 +739,7 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
     // report template-vs-explicit distinctly (they are only unioned for the
     // feature-emission skip below).
     const explicitSuppressedOpIds = new Set<string>();
-    if (emitter.id === PlaywrightEmitter.id) {
+    if (usesPlaywrightRuntime(emitter.id)) {
       coverage = await buildCoverage({
         templateScenariosRootDir: getTemplateScenariosRootDir(repoRoot),
         templatesAboxPath: path.join(configDir, 'ontology', 'scenario-templates.json'),
@@ -828,7 +842,7 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
     // no-ops. Adding a new template requires only an ABox row in
     // `configs/<config>/ontology/scenario-templates.json` (#335).
     let lifecycleCount = 0;
-    if (emitter.id === PlaywrightEmitter.id) {
+    if (usesPlaywrightRuntime(emitter.id)) {
       const seedsArg = globalContextSeeds.map((s) => ({
         binding: s.binding,
         seedRule: s.seedRule,
@@ -853,6 +867,14 @@ async function runForTarget(emitter: EmitterStrategy, env: TargetRunEnv): Promis
           globalContextSeeds: seedsArg,
           clientMintedFixtures: readClientMintedFixtures(emitterConfig),
           validatedRoutes,
+          transformSource:
+            emitter.id === PLAYWRIGHT_C8CTL_EMITTER_ID
+              ? (source, fileName) =>
+                  rewriteTestImport(
+                    source,
+                    path.posix.join(templateOutputDir(templateName), fileName),
+                  )
+              : undefined,
           // Template scenario files are named after their subject.
           onError: (f, e) => emissionFailures.record(f, 'template', e, f.replace(/\.json$/, '')),
         });

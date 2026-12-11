@@ -217,6 +217,32 @@ npm run test:pw                       # both suites (path-analyser + request-val
 npm run test:pw:path-analyser         # positive scenarios only
 ```
 
+#### Running the positive suite through c8ctl
+
+The `playwright-c8ctl` target emits the same positive suite with one change: every request runs as a
+[c8ctl](https://github.com/camunda/c8ctl) `cluster-api` command instead of an HTTP call. Use it to test the CLI
+end to end against a live cluster. The generator logic is the Playwright emitter's: the target only points each
+suite's `test` import at `support/c8ctl-test.ts`, which swaps Playwright's `request` fixture for a transport that maps
+method and path to a command through `c8ctl cluster-api catalog`, runs it, and turns its JSON result or error envelope
+back into a status and body.
+
+```bash
+npm run codegen:playwright-c8ctl:all   # writes generated/camunda-oca/playwright-c8ctl/
+
+API_BASE_URL=http://localhost:8080/v2 \
+C8CTL_BIN=c8ctl \
+npm run test:pw:c8ctl
+```
+
+- `API_BASE_URL` is also the cluster c8ctl talks to (as `CAMUNDA_BASE_URL`). Credentials are c8ctl's own
+  `CAMUNDA_*` environment variables; the suite's auth headers are not used.
+- `C8CTL_BIN` defaults to `c8ctl` on `PATH`. A path ending in `.ts` or `.js` (for example a c8ctl checkout's
+  `src/index.ts`) runs under the current Node.
+- `C8CTL_CALL_LOG=<file>` records every command, its exit code and the status it mapped to, as JSON lines.
+- c8ctl does not report HTTP statuses on success, so the suite's `support/c8ctl-success-status.json` holds each
+  operation's success status (its lowest documented 2xx), generated from the bundled spec. A request with no matching
+  command returns status 599; output c8ctl gives no status for returns 598.
+
 ## Project Structure
 
 This is an **npm workspaces** monorepo with five packages:
@@ -278,11 +304,13 @@ npm run build --workspaces --if-present
 | `npm run generate:scenarios` | Build the path analyser and generate scenario JSON files |
 | `npm run codegen:playwright` | Build and emit a Playwright test for a single endpoint |
 | `npm run codegen:playwright:all` | Build and emit Playwright tests for all endpoints |
+| `npm run codegen:playwright-c8ctl:all` | Emit the positive suite over the c8ctl CLI (see Running the positive suite through c8ctl) |
 | `npm run build:request-validation` | Build the request-validation generator |
 | `npm run generate:request-validation` | Emit negative request-validation tests with all supported scenario kinds (deep coverage by default) |
 | `npm run generate:request-validation:shallow` | Emit only the core kinds (`missing-required`, `type-mismatch`, `union`) — fast iteration |
 | `npm run test:pw` | Run both generated Playwright suites (path-analyser + request-validation) |
 | `npm run test:pw:path-analyser` | Run only the positive path-analyser suite |
+| `npm run test:pw:c8ctl` | Run the positive suite through c8ctl (`generated/<config>/playwright-c8ctl`) |
 | `npm run test:pw:request-validation` | Run only the negative request-validation suite |
 | `npm run testsuite:generate` | Full positive-generation pipeline: extract graph → scenarios → Playwright tests |
 | `npm run testsuite:observe:run` | Generate tests, run them, and aggregate runtime observations |

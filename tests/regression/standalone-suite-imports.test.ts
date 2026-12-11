@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 import {
   getPlaywrightSuiteDir,
   getRequestValidationSuiteDir,
+  getSdkOutDir,
 } from '../../path-analyser/src/configResolver.js';
 
 /**
@@ -35,6 +36,10 @@ const SUITES: readonly Suite[] = [
   {
     label: 'path-analyser',
     root: getPlaywrightSuiteDir(REPO_ROOT),
+  },
+  {
+    label: 'playwright-c8ctl',
+    root: getSdkOutDir(REPO_ROOT, 'playwright-c8ctl'),
   },
 ];
 

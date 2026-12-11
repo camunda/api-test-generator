@@ -86,6 +86,12 @@ export interface EmitTemplateSuitesOptions {
    * the plain warning is logged.
    */
   onError?: (file: string, error: unknown) => void;
+  /**
+   * Applied to each rendered suite before it is written, with the suite's
+   * file name. The playwright-c8ctl target uses it to point the suite's
+   * `test` import at its transport; the Playwright target omits it.
+   */
+  transformSource?: (source: string, fileName: string) => string;
 }
 
 /** The key {@link EmitTemplateSuitesOptions.validatedRoutes} uses for a route and expected status. */
@@ -228,7 +234,7 @@ export async function emitTemplateSuites(opts: EmitTemplateSuitesOptions): Promi
     try {
       const raw = await fs.readFile(path.join(opts.scenariosDir, f), 'utf8');
       const parsed = parseTemplateScenarioFile(raw, f);
-      const source = withResponseValidationHeader(
+      const rendered = withResponseValidationHeader(
         renderLifecycleSuite(
           parsed,
           opts.globalContextSeeds,
@@ -236,7 +242,9 @@ export async function emitTemplateSuites(opts: EmitTemplateSuitesOptions): Promi
           opts.validatedRoutes,
         ),
       );
-      const outPath = path.join(opts.outDir, `${parsed.subjectName}.lifecycle.spec.ts`);
+      const fileName = `${parsed.subjectName}.lifecycle.spec.ts`;
+      const source = opts.transformSource ? opts.transformSource(rendered, fileName) : rendered;
+      const outPath = path.join(opts.outDir, fileName);
       await fs.writeFile(outPath, source, 'utf8');
       written.push(outPath);
     } catch (e) {

@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest';
 import {
   getPlaywrightSuiteDir,
   getRequestValidationSuiteDir,
+  getSdkOutDir,
 } from '../../path-analyser/src/configResolver.ts';
 
 /**
@@ -40,6 +41,12 @@ const SUITES: readonly Suite[] = [
   {
     label: 'path-analyser',
     tsconfig: path.join(getPlaywrightSuiteDir(REPO_ROOT), 'tsconfig.json'),
+  },
+  {
+    // The same scenarios over the c8ctl CLI: also typechecks the vendored
+    // transport against Playwright's APIRequestContext/APIResponse types.
+    label: 'playwright-c8ctl',
+    tsconfig: path.join(getSdkOutDir(REPO_ROOT, 'playwright-c8ctl'), 'tsconfig.json'),
   },
   {
     // The request-validation suite is emitted as two parallel self-contained

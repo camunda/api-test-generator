@@ -1,3 +1,3 @@
 {
-  "emitters": ["playwright", "js-sdk", "csharp-sdk", "python-sdk"]
+  "emitters": ["playwright", "playwright-c8ctl", "js-sdk", "csharp-sdk", "python-sdk"]
 }
