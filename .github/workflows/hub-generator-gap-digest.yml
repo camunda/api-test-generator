@@ -15,6 +15,12 @@ on:
         description: Print the digest and the issues that would be closed, post and close nothing.
         type: boolean
         default: true
+      verify_tagging:
+        description: >-
+          Test assignee tagging: fetch the Slack token and log the resolved digest (with
+          @-mentions) without posting. Use with dry_run=true (the default).
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -60,8 +66,10 @@ jobs:
 
       - name: Fetch Slack bot token from Vault
         id: slack-secrets
-        # A manual run defaults to a dry run that posts nothing, so it needs no token.
-        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}
+        # A manual run defaults to a dry run that posts nothing, so it needs no token —
+        # EXCEPT verify_tagging, which fetches it to exercise and log the @-mention
+        # resolution (buildMap) without posting, so assignee tagging can be tested.
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run || inputs.verify_tagging }}
         continue-on-error: true
         uses: ./.github/actions/slack-token
         with:

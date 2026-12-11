@@ -66,17 +66,28 @@ export function githubLogin(raw: string | undefined): string {
   return /^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i.test(s) ? s.toLowerCase() : '';
 }
 
-// Find the custom profile field id whose label is "GitHub" (case-insensitive), unless an explicit
-// id is supplied (SLACK_GITHUB_FIELD_ID). Returns '' when the field cannot be found.
+// Find the custom profile field id that holds a person's GitHub identity, unless an explicit id is
+// supplied (SLACK_GITHUB_FIELD_ID). Returns '' when no such field exists.
+//
+// Workspaces label this field differently: a single "GitHub", or — as Camunda's does — a
+// "GitHub Handle" (a bare login) next to a "GitHub Profile URL". The old exact "github" match found
+// none of those, so buildMap came back empty and every assignee fell back to a plain, un-tagging
+// name. So match any field whose label contains "github", preferring an exact "GitHub", then a
+// "...Handle" one (the cleanest source of a login), then any other (e.g. the profile URL).
+// githubLogin() parses a URL or a bare handle alike, so whichever is chosen yields a login.
 export async function resolveFieldId(api: SlackApi, override?: string): Promise<string> {
   if (override) return override;
   const resp = await api.get('team.profile.get', {});
   const fields = resp.ok ? resp.profile?.fields : null;
   if (!Array.isArray(fields)) return '';
-  for (const f of fields) {
-    if (f.id && (f.label ?? '').trim().toLowerCase() === 'github') return f.id;
-  }
-  return '';
+  const github = fields.filter(
+    (f) => f.id && (f.label ?? '').trim().toLowerCase().includes('github'),
+  );
+  const exact = github.find((f) => (f.label ?? '').trim().toLowerCase() === 'github');
+  if (exact?.id) return exact.id;
+  const handle = github.find((f) => (f.label ?? '').toLowerCase().includes('handle'));
+  if (handle?.id) return handle.id;
+  return github[0]?.id ?? '';
 }
 
 // Build { github-login(lowercase) -> slack-user-id }. users.list is the source of members; custom

@@ -92,6 +92,48 @@ describe('resolveFieldId', () => {
     });
     expect(await resolveFieldId(failed)).toBe('');
   });
+
+  it('prefers a "GitHub Handle" field when there is no exact "GitHub" field', async () => {
+    // Real workspaces label it "Github Handle" (a bare login) alongside "Github Profile URL";
+    // neither equals "github", so the old exact match found nothing and nobody was tagged.
+    const { api } = fakeApi({
+      'team.profile.get': () => ({
+        ok: true,
+        profile: {
+          fields: [
+            { id: 'XfUrl', label: 'Github Profile URL' },
+            { id: 'XfHandle', label: 'Github Handle' },
+          ],
+        },
+      }),
+    });
+    expect(await resolveFieldId(api)).toBe('XfHandle');
+  });
+
+  it('an exact "GitHub" field still wins over a handle field, whatever the order', async () => {
+    const { api } = fakeApi({
+      'team.profile.get': () => ({
+        ok: true,
+        profile: {
+          fields: [
+            { id: 'XfHandle', label: 'Github Handle' },
+            { id: 'XfExact', label: 'GitHub' },
+          ],
+        },
+      }),
+    });
+    expect(await resolveFieldId(api)).toBe('XfExact');
+  });
+
+  it('falls back to any GitHub-labelled field (e.g. the profile URL) when no handle field exists', async () => {
+    const { api } = fakeApi({
+      'team.profile.get': () => ({
+        ok: true,
+        profile: { fields: [{ id: 'XfUrl', label: 'Github Profile URL' }] },
+      }),
+    });
+    expect(await resolveFieldId(api)).toBe('XfUrl');
+  });
 });
 
 describe('buildMap', () => {
