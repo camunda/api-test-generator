@@ -236,12 +236,21 @@ npm run test:pw:c8ctl
 
 - `API_BASE_URL` is also the cluster c8ctl talks to (as `CAMUNDA_BASE_URL`). Credentials are c8ctl's own
   `CAMUNDA_*` environment variables; the suite's auth headers are not used.
+- Limitation: c8ctl uses the same `CAMUNDA_*` credentials for every command, including the cluster-admin
+  `/cluster/v2/*` operations. The HTTP suite's separate `CLUSTER_ADMIN_BASIC_AUTH_USER`/`_PASSWORD` credentials are
+  not used, so on a cluster with authentication the `CAMUNDA_*` principal must also be allowed to call the
+  cluster-admin operations, or those steps fail with 401 or 403.
 - `C8CTL_BIN` defaults to `c8ctl` on `PATH`. A path ending in `.ts` or `.js` (for example a c8ctl checkout's
-  `src/index.ts`) runs under the current Node.
+  `src/index.ts`) runs under the current Node; a `.ts` path needs a Node that strips types by default (22.18 or
+  later). The transport clears `NODE_OPTIONS` for c8ctl, so Playwright's loader does not leak into it; this also drops
+  any `NODE_OPTIONS` of your own, such as a CA bundle or proxy flags.
+- Each c8ctl command is killed after 50 seconds, below the 60-second test timeout, and when its test ends. A killed
+  command returns status 598 with `killed` and `signal` in the body and the call log.
 - `C8CTL_CALL_LOG=<file>` records every command, its exit code and the status it mapped to, as JSON lines.
 - c8ctl does not report HTTP statuses on success, so the suite's `support/c8ctl-success-status.json` holds each
   operation's success status (its lowest documented 2xx), generated from the bundled spec. A request with no matching
-  command returns status 599; output c8ctl gives no status for returns 598.
+  command returns status 599. Output c8ctl gives no status for returns 598: a crash, an error envelope without the
+  cluster's problem detail (an error c8ctl raised itself), or an operation missing from the status table.
 
 ## Project Structure
 

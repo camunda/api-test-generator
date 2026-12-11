@@ -204,7 +204,10 @@ async function loadGlobalContextSeeds(baseDir: string): Promise<GlobalContextSee
  * `configSchema` if one is declared.
  */
 function loadEmitterConfig(configDir: string, emitter: EmitterStrategy): Record<string, unknown> {
-  const configPath = path.join(configDir, 'codegen', emitter.id, 'config.json');
+  // Every Playwright-runtime target reads the Playwright emitter's config, so
+  // playwright-c8ctl never drifts from the HTTP suite it mirrors.
+  const configId = usesPlaywrightRuntime(emitter.id) ? PlaywrightEmitter.id : emitter.id;
+  const configPath = path.join(configDir, 'codegen', configId, 'config.json');
   if (!fsSync.existsSync(configPath)) return {};
   let raw: unknown;
   try {

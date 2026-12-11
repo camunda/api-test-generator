@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
+  getActiveConfigDir,
   getPlaywrightSuiteDir,
   getRequestValidationSuiteDir,
   getSdkOutDir,
@@ -37,17 +38,39 @@ interface Suite {
   tsconfig: string;
 }
 
+/**
+ * The c8ctl suite exists only when the active config enables the
+ * `playwright-c8ctl` target (camunda-oca); camunda-hub does not generate it.
+ * When it is enabled, a missing output still fails the test.
+ */
+function c8ctlTargetEnabled(): boolean {
+  const file = path.join(getActiveConfigDir(REPO_ROOT), 'codegen', 'emitters.json');
+  if (!existsSync(file)) return false;
+  const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  return (
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    'emitters' in parsed &&
+    Array.isArray(parsed.emitters) &&
+    parsed.emitters.includes('playwright-c8ctl')
+  );
+}
+
 const SUITES: readonly Suite[] = [
   {
     label: 'path-analyser',
     tsconfig: path.join(getPlaywrightSuiteDir(REPO_ROOT), 'tsconfig.json'),
   },
-  {
-    // The same scenarios over the c8ctl CLI: also typechecks the vendored
-    // transport against Playwright's APIRequestContext/APIResponse types.
-    label: 'playwright-c8ctl',
-    tsconfig: path.join(getSdkOutDir(REPO_ROOT, 'playwright-c8ctl'), 'tsconfig.json'),
-  },
+  // The same scenarios over the c8ctl CLI: also typechecks the vendored
+  // transport against Playwright's APIRequestContext/APIResponse types.
+  ...(c8ctlTargetEnabled()
+    ? [
+        {
+          label: 'playwright-c8ctl',
+          tsconfig: path.join(getSdkOutDir(REPO_ROOT, 'playwright-c8ctl'), 'tsconfig.json'),
+        },
+      ]
+    : []),
   {
     // The request-validation suite is emitted as two parallel self-contained
     // profiles (unsecured/ + secured/), each with its own tsconfig.json. Both

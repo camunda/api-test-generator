@@ -11,7 +11,14 @@ export const test = base.extend({
   // CLI setup and catalog are shared per worker.
   // biome-ignore lint/correctness/noEmptyPattern: Playwright fixture signature takes a destructured fixtures object
   request: async ({}, use) => {
-    await use(new C8ctlRequestContext());
+    const context = new C8ctlRequestContext();
+    try {
+      await use(context);
+    } finally {
+      // Kill any command still running, so a timed-out test's c8ctl call
+      // cannot keep changing the shared cluster after the test has ended.
+      await context.dispose();
+    }
   },
 });
 
