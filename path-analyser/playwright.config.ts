@@ -1,7 +1,7 @@
 import { defineConfig, type ReporterDescription } from '@playwright/test';
 import { fileURLToPath } from 'url';
 import { dirname, resolve } from 'path';
-import { getPlaywrightSuiteDir } from './src/configResolver.js';
+import { getPlaywrightSuiteDir, getSdkOutDir } from './src/configResolver.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -30,7 +30,11 @@ if (process.env.PLAYWRIGHT_JUNIT_OUTPUT_FILE) {
 }
 
 export default defineConfig({
-  testDir: getPlaywrightSuiteDir(repoRoot),
+  // PLAYWRIGHT_SUITE_TARGET=playwright-c8ctl runs the same scenarios through the
+  // c8ctl CLI (generated/<config>/playwright-c8ctl, see `test:pw:c8ctl`).
+  testDir: process.env.PLAYWRIGHT_SUITE_TARGET
+    ? getSdkOutDir(repoRoot, process.env.PLAYWRIGHT_SUITE_TARGET)
+    : getPlaywrightSuiteDir(repoRoot),
   timeout: 60_000,
   use: {
     // Base APIRequestContext is provided by Playwright's test fixture

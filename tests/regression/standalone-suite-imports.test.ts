@@ -1,9 +1,11 @@
-import { existsSync, promises as fs } from 'node:fs';
+import { existsSync, promises as fs, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
+  getActiveConfigDir,
   getPlaywrightSuiteDir,
   getRequestValidationSuiteDir,
+  getSdkOutDir,
 } from '../../path-analyser/src/configResolver.js';
 
 /**
@@ -27,6 +29,24 @@ interface Suite {
   root: string;
 }
 
+/**
+ * The c8ctl suite exists only when the active config enables the
+ * `playwright-c8ctl` target (camunda-oca); camunda-hub does not generate it.
+ * When it is enabled, a missing output still fails the test.
+ */
+function c8ctlTargetEnabled(): boolean {
+  const file = path.join(getActiveConfigDir(REPO_ROOT), 'codegen', 'emitters.json');
+  if (!existsSync(file)) return false;
+  const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  return (
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    'emitters' in parsed &&
+    Array.isArray(parsed.emitters) &&
+    parsed.emitters.includes('playwright-c8ctl')
+  );
+}
+
 const SUITES: readonly Suite[] = [
   {
     label: 'request-validation',
@@ -36,6 +56,9 @@ const SUITES: readonly Suite[] = [
     label: 'path-analyser',
     root: getPlaywrightSuiteDir(REPO_ROOT),
   },
+  ...(c8ctlTargetEnabled()
+    ? [{ label: 'playwright-c8ctl', root: getSdkOutDir(REPO_ROOT, 'playwright-c8ctl') }]
+    : []),
 ];
 
 const IMPORT_RE = /^\s*import\s[^'"]*['"]([^'"]+)['"]/gm;
