@@ -11,6 +11,7 @@ import { PlaywrightEmitter } from '../../materializer/src/playwright/emitter.ts'
 import {
   PLAYWRIGHT_C8CTL_EMITTER_ID,
   PlaywrightC8ctlEmitter,
+  rawBodyOperations,
   rewriteTestImport,
   successStatusTable,
   usesPlaywrightRuntime,
@@ -107,6 +108,33 @@ describe('rewriteTestImport', () => {
     expect(() => rewriteTestImport("import { test } from 'vitest';\n", 'a.spec.ts')).toThrow(
       /no `import \{ test, expect \} from '@playwright\/test'`/,
     );
+  });
+});
+
+describe('rawBodyOperations', () => {
+  test('lists operations whose success body has no JSON media type', () => {
+    const spec = {
+      paths: {
+        '/d': {
+          get: {
+            operationId: 'getDocument',
+            responses: { '200': { content: { 'application/octet-stream': {} } } },
+          },
+          post: {
+            operationId: 'createDocument',
+            responses: { '201': { content: { 'application/json': {} } } },
+          },
+          delete: { operationId: 'deleteDocument', responses: { '204': {} } },
+        },
+        '/p': {
+          get: {
+            operationId: 'getProblem',
+            responses: { '200': { content: { 'application/problem+json': {} } } },
+          },
+        },
+      },
+    };
+    expect(rawBodyOperations(spec)).toEqual(['getDocument']);
   });
 });
 
@@ -364,6 +392,9 @@ const id = args[3];
 if (id === 'binary') { process.stdout.write(Buffer.from([0xff, 0x00, 0xfe])); process.exit(0); }
 if (id === 'local404') { process.stdout.write('{"status":"error","code":"not-found"}\\n'); process.exit(1); }
 if (id === 'zero-exit-error') { process.stdout.write('{"status":"error","code":"x"}\\n'); process.exit(0); }
+if (id === 'doc-error-json') { process.stdout.write('{"status":"error","code":"x"}\\n'); process.exit(0); }
+if (id === 'doc-success-json') { process.stdout.write('{"status":"success"}'); process.exit(0); }
+if (id === 'stderr-error') { process.stderr.write('{"status":"error","code":"x"}\\n'); process.exit(0); }
 if (id === 'hang') { setTimeout(() => {}, 600000); }
 else process.stdout.write(JSON.stringify({ argv: args }));
 `;
@@ -377,7 +408,13 @@ describe('c8ctl transport: send() through a fake c8ctl', () => {
     const bin = join(dir, 'c8ctl.mjs');
     writeFileSync(bin, FAKE_C8CTL);
     process.env.C8CTL_BIN = bin;
-    transport = createTransport(new Map([['getDocument', 200]]));
+    transport = createTransport(
+      new Map([
+        ['getDocument', 200],
+        ['createDocument', 201],
+      ]),
+      new Set(),
+    );
   });
   afterAll(() => {
     if (saved === undefined) delete process.env.C8CTL_BIN;
@@ -404,6 +441,22 @@ describe('c8ctl transport: send() through a fake c8ctl', () => {
     expect((await ctx.get('http://localhost:8080/v2/documents/local404')).status()).toBe(598);
     const z = await ctx.get('http://localhost:8080/v2/documents/zero-exit-error');
     expect(z.status()).toBe(598);
+  });
+
+  test('a zero-exit error envelope on stderr is an unknown failure', async () => {
+    const ctx = new C8ctlRequestContext(transport);
+    expect((await ctx.get('http://localhost:8080/v2/documents/stderr-error')).status()).toBe(598);
+  });
+
+  test('a raw download that looks like a c8ctl envelope keeps its bytes', async () => {
+    const raw = createTransport(new Map([['getDocument', 200]]), new Set(['getDocument']));
+    const ctx = new C8ctlRequestContext(raw);
+    const e = await ctx.get('http://localhost:8080/v2/documents/doc-error-json');
+    expect(e.status()).toBe(200);
+    expect(await e.text()).toBe('{"status":"error","code":"x"}\n');
+    const s = await ctx.get('http://localhost:8080/v2/documents/doc-success-json');
+    expect(s.status()).toBe(200);
+    expect(await s.text()).toBe('{"status":"success"}');
   });
 
   test('an operation missing from the success-status table is an unknown failure', async () => {

@@ -49,6 +49,12 @@ import type { APIRequestContext, APIResponse } from '@playwright/test';
  * because c8ctl reports success without an HTTP status.
  */
 export const SUCCESS_STATUS_FILE = 'c8ctl-success-status.json';
+/**
+ * Operations whose success body is raw bytes (a document download), not JSON.
+ * c8ctl writes those bytes straight to stdout, so neither the error-envelope
+ * check nor the success-message check may look at their stdout.
+ */
+export const RAW_BODY_FILE = 'c8ctl-raw-body.json';
 
 /** One `cluster-api` command, as listed by `c8ctl cluster-api catalog`. */
 export interface CatalogFlag {
@@ -273,6 +279,15 @@ export function parseSuccessStatusTable(json: string): Map<string, number> {
   return table;
 }
 
+/** Parse the raw-body operation list (a JSON array of operationIds). */
+export function parseRawBodyList(json: string): Set<string> {
+  const parsed: unknown = JSON.parse(json);
+  if (!Array.isArray(parsed) || !parsed.every((v) => typeof v === 'string')) {
+    throw new Error(`${RAW_BODY_FILE}: expected an array of operationIds`);
+  }
+  return new Set(parsed);
+}
+
 class C8ctlResponse implements APIResponse {
   private readonly bytes: Buffer;
   constructor(
@@ -365,6 +380,10 @@ class C8ctlCli {
       env: this.env,
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
+      // Bounded like run(): a hung setup command would otherwise block the
+      // worker's event loop with no test timeout able to fire.
+      timeout: COMMAND_TIMEOUT_MS,
+      killSignal: 'SIGKILL',
       // Keep c8ctl's status messages out of the test runner's output.
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -403,13 +422,17 @@ export interface Transport {
   cli: C8ctlCli;
   routes: Route[];
   successStatus: Map<string, number>;
+  rawBody: Set<string>;
 }
 
 /**
  * Set up the CLI (data dir, output mode, catalog). The data dir is removed
  * when the process exits.
  */
-export function createTransport(successStatus?: Map<string, number>): Transport {
+export function createTransport(
+  successStatus?: Map<string, number>,
+  rawBody?: Set<string>,
+): Transport {
   const cli = new C8ctlCli();
   process.once('exit', () => rmSync(cli.dataDir, { recursive: true, force: true }));
   const here = dirname(fileURLToPath(import.meta.url));
@@ -419,6 +442,11 @@ export function createTransport(successStatus?: Map<string, number>): Transport 
     successStatus:
       successStatus ??
       parseSuccessStatusTable(readFileSync(join(here, SUCCESS_STATUS_FILE), 'utf8')),
+    rawBody:
+      rawBody ??
+      (successStatus
+        ? new Set()
+        : parseRawBodyList(readFileSync(join(here, RAW_BODY_FILE), 'utf8'))),
   };
 }
 
@@ -508,7 +536,12 @@ export class C8ctlRequestContext implements APIRequestContext {
       return new C8ctlResponse(UNKNOWN_FAILURE_STATUS, JSON.stringify(body), url);
     }
     const text = stdout.toString('utf8');
-    if (rc === 0 && !hasErrorEnvelope(text)) {
+    // c8ctl may print its error envelope on either stream. stdout is only
+    // checked when it carries CLI output: a raw download is the document's
+    // own bytes, which may look like an envelope.
+    const raw = this.transport.rawBody.has(operationId);
+    const envelope = hasErrorEnvelope(stderr) || (!raw && hasErrorEnvelope(text));
+    if (rc === 0 && !envelope) {
       const status = this.transport.successStatus.get(operationId);
       if (status === undefined) {
         const error = `no success status for ${operationId} in ${SUCCESS_STATUS_FILE}`;
@@ -520,7 +553,8 @@ export class C8ctlRequestContext implements APIRequestContext {
         );
       }
       logCall({ operationId, args, rc, status });
-      return new C8ctlResponse(status, successBody(text) === '' ? '' : stdout, url);
+      const empty = !raw && successBody(text) === '';
+      return new C8ctlResponse(status, empty ? '' : stdout, url);
     }
     const failure = parseErrorOutput(text, stderr);
     logCall({ operationId, args, rc, status: failure.status, stderr });

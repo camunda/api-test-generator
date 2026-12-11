@@ -30,6 +30,8 @@ export const C8CTL_SUPPORT_FILES = ['c8ctl-transport.ts', 'c8ctl-test.ts'] as co
 
 /** Must match `SUCCESS_STATUS_FILE` in support/c8ctl-transport.ts. */
 export const C8CTL_SUCCESS_STATUS_FILE = 'c8ctl-success-status.json';
+/** Must match `RAW_BODY_FILE` in support/c8ctl-transport.ts. */
+export const C8CTL_RAW_BODY_FILE = 'c8ctl-raw-body.json';
 
 /** Matches the `test`/`expect` import both Playwright renderers write. */
 const PLAYWRIGHT_TEST_IMPORT =
@@ -82,6 +84,31 @@ export function successStatusTable(spec: unknown): Record<string, number> {
   return Object.fromEntries(Object.entries(table).sort(([a], [b]) => a.localeCompare(b)));
 }
 
+/**
+ * operationIds whose lowest 2xx response has content but no JSON media type
+ * (e.g. `application/octet-stream` downloads): c8ctl prints their bytes raw.
+ */
+export function rawBodyOperations(spec: unknown): string[] {
+  const ops: string[] = [];
+  if (!isRecord(spec) || !isRecord(spec.paths)) return ops;
+  for (const item of Object.values(spec.paths)) {
+    if (!isRecord(item)) continue;
+    for (const [method, op] of Object.entries(item)) {
+      if (!HTTP_METHODS.has(method) || !isRecord(op) || typeof op.operationId !== 'string')
+        continue;
+      if (!isRecord(op.responses)) continue;
+      const code = Object.keys(op.responses)
+        .filter((c) => /^2\d\d$/.test(c))
+        .sort()[0];
+      const response = code === undefined ? undefined : op.responses[code];
+      if (!isRecord(response) || !isRecord(response.content)) continue;
+      const types = Object.keys(response.content);
+      if (types.length > 0 && !types.some((t) => /[/+]json\b/i.test(t))) ops.push(op.operationId);
+    }
+  }
+  return ops.sort((a, b) => a.localeCompare(b));
+}
+
 function supportSourceDir(): string {
   // Same layout as the Playwright support templates: staged next to the
   // compiled module under dist/, read from src/ when running through tsx.
@@ -106,6 +133,11 @@ export async function materializeC8ctlSupport(outDir: string, specFile: string):
   await fs.writeFile(
     path.join(destDir, C8CTL_SUCCESS_STATUS_FILE),
     `${JSON.stringify(successStatusTable(spec), null, 2)}\n`,
+    'utf8',
+  );
+  await fs.writeFile(
+    path.join(destDir, C8CTL_RAW_BODY_FILE),
+    `${JSON.stringify(rawBodyOperations(spec), null, 2)}\n`,
     'utf8',
   );
 }

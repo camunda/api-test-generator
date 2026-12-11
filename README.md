@@ -244,13 +244,17 @@ npm run test:pw:c8ctl
   `src/index.ts`) runs under the current Node; a `.ts` path needs a Node that strips types by default (22.18 or
   later). The transport clears `NODE_OPTIONS` for c8ctl, so Playwright's loader does not leak into it; this also drops
   any `NODE_OPTIONS` of your own, such as a CA bundle or proxy flags.
-- Each c8ctl command is killed after 50 seconds, below the 60-second test timeout, and when its test ends. A killed
+- Each c8ctl command, including the setup commands, is killed after 50 seconds, below the 60-second test timeout, and when its test ends. A killed
   command returns status 598 with `killed` and `signal` in the body and the call log.
 - `C8CTL_CALL_LOG=<file>` records every command, its exit code and the status it mapped to, as JSON lines.
 - c8ctl does not report HTTP statuses on success, so the suite's `support/c8ctl-success-status.json` holds each
   operation's success status (its lowest documented 2xx), generated from the bundled spec. A request with no matching
   command returns status 599. Output c8ctl gives no status for returns 598: a crash, an error envelope without the
-  cluster's problem detail (an error c8ctl raised itself), or an operation missing from the status table.
+  cluster's problem detail (an error c8ctl raised itself), or an operation missing from the status table. An error
+  envelope on stderr counts as a failure even when c8ctl exits 0.
+- `support/c8ctl-raw-body.json` lists the operations whose success body is not JSON (document downloads), from the
+  bundled spec. c8ctl prints those bytes as they are, so their stdout is returned unchanged and never read as a c8ctl
+  message or error envelope.
 
 ## Project Structure
 
