@@ -175,7 +175,7 @@ status (printing the curl response body on a mismatch):
 
 Both are env-configurable (no edits needed):
 
-- `STEPS="generate run curl"` — pick which steps to run (e.g. `STEPS=curl` to re-curl only).
+- `STEPS="generate run curl"` — pick which steps to run (e.g. `STEPS=curl` to re-curl only). OCA also has `end-of-run`, not in the default (see below).
 - `RV_PROFILES="secured rbac"` (Hub) / `"unsecured"` (OCA) — which request-validation profiles.
 - `SKIP_POSITIVE=1` — skip the positive lifecycle suite (runs by default).
 - `E2E_SOFT=1` — don't exit non-zero when the oracle finds mismatches.
@@ -183,6 +183,15 @@ Both are env-configurable (no edits needed):
   cluster-admin credentials for the `/cluster/v2/*` operations, a separate Basic chain
   that rejects demo/demo. They default to the `cluster-operator` user
   `docker/docker-compose.yml` provisions; set them empty to send no cluster-admin header.
+
+**OCA end-of-run phase.** Some OCA operations change the cluster every other test shares: exporting pause/resume, the cluster-mode change and restore. They are listed in `configs/camunda-oca/end-of-run.json`, always left out of the normal runs, and tested only by the `end-of-run` step, which runs last, from an EXIT trap, so it also runs after an earlier failure (not after an interrupt):
+
+1. The exporting pause/resume positive tests, one operation at a time (pause before resume).
+2. A runtime backup (`POST /v2/backups/runtime`, polled until `COMPLETED`), then `PATCH /v2/mode?mode=RECOVERING`, waiting until every partition reports `recovering` in `GET /v2/topology`.
+3. The negative checks of the mode and restore operations, with one worker and `RV_SKIP_FIXTURE_PROVISIONING=1` (fixtures cannot be created in recovery mode).
+4. Their positive tests, one at a time: the mode change (a no-op in recovery mode), then `restore` with the backup's id (`POS_FIXTURE_RESTORE_BACKUP_ID`), which returns the cluster to PROCESSING, then a fresh backup, RECOVERING again, and `restoreAsClusterAdmin` last. Only the first restore on a cluster completes; the second is accepted (202) but leaves the cluster in recovery, so nothing may run after it.
+
+Its reports are merged into `pw-positive.*` and `pw-<profile>.*`. The step is not in the default `STEPS` (CI sets it): add it with `STEPS="generate run curl end-of-run"`. Without it those operations are not tested at all; the script says so. It leaves the cluster in recovery mode, so recreate the stack (`docker compose … down -v` and `up -d --wait`) before another run. An interrupt (Ctrl-C, a cancelled job) skips the step.
 
 Output lands in `test-results/e2e-<config>/`: the Playwright report (`pw-<profile>.json`)
 and the curl-compare report as both text (`curl-compare-<profile>.txt`) and a

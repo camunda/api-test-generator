@@ -1,3 +1,9 @@
 {
-  "recordResponses": false
+  "recordResponses": false,
+  "clientMintedFixtures": {
+    "restoreBackupIdVar": {
+      "env": "POS_FIXTURE_RESTORE_BACKUP_ID",
+      "type": "integer"
+    }
+  }
 }

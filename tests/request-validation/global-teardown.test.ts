@@ -66,6 +66,31 @@ async function loadGlobalTeardown() {
 }
 
 describe('globalTeardown', () => {
+  // scripts/e2e/run-oca.sh's end-of-run pass (#843) runs with the cluster in
+  // RECOVERING mode and sets RV_SKIP_FIXTURE_PROVISIONING=1. Cancelling the
+  // normal pass's leftover instances there fails (nothing is processed), so
+  // teardown must leave them, and the state file, for a later run.
+  it('does nothing under RV_SKIP_FIXTURE_PROVISIONING=1, keeping the state file', async () => {
+    process.env.RV_SKIP_FIXTURE_PROVISIONING = '1';
+    try {
+      readFileMock.mockResolvedValue(JSON.stringify(['PI-LEFTOVER']));
+      const fetchMock = vi.fn(async () => new Response('{}', { status: 503 }));
+      vi.stubGlobal('fetch', fetchMock);
+      vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+      const globalTeardown = await loadGlobalTeardown();
+      await expect(globalTeardown()).resolves.toBeUndefined();
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(readFileMock).not.toHaveBeenCalled();
+      expect(writeFileMock).not.toHaveBeenCalled();
+      expect(renameMock).not.toHaveBeenCalled();
+      expect(rmMock).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.RV_SKIP_FIXTURE_PROVISIONING;
+    }
+  });
+
   it('cancels every recorded process instance and removes the state file', async () => {
     readFileMock.mockResolvedValue(JSON.stringify(['PI-USERTASK', 'PI-SERVICE']));
     const cancelledKeys: string[] = [];

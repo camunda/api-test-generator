@@ -65,3 +65,21 @@ export async function authHeaders(
   if (bearer) return { Authorization: `Bearer ${bearer}` };
   return {};
 }
+
+/**
+ * Read an integer from an env var, for a `clientMintedFixtures` entry of
+ * `type: "integer"` (#843: the backup id the restore test sends, which the
+ * server rejects as a string). Fails with the variable's name when it is
+ * unset or not an integer, instead of sending `null` and getting a 400.
+ */
+export function integerFromEnv(name: string): number {
+  const raw = process.env[name];
+  // Plain decimal digits only (surrounding whitespace allowed): Number() alone
+  // would also read hex, binary and exponent forms ('0x10', '0b11', '1e3').
+  const trimmed = raw?.trim() ?? '';
+  const value = /^-?\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+  if (!Number.isSafeInteger(value)) {
+    throw new Error(`${name} must be set to an integer, got ${JSON.stringify(raw)}`);
+  }
+  return value;
+}

@@ -51,7 +51,9 @@ jobs:
   run:
     name: Generate + run OCA suites (${{ inputs.rv_profiles }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # The suites take about 20 minutes; the end-of-run phase (#843) adds a
+    # backup, RECOVERING mode and two restore cycles, a few minutes more.
+    timeout-minutes: 35
     steps:
       - name: Checkout api-test-generator
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -157,7 +159,11 @@ jobs:
         id: suites
         env:
           RV_PROFILES: ${{ inputs.rv_profiles }}
-          STEPS: 'generate run'
+          # end-of-run: exporting pause/resume, then backup → RECOVERING →
+          # cluster-mode and restore checks, after every other suite (#843).
+          # Nothing talks to the cluster after it; the steps below only read
+          # container logs and local report files.
+          STEPS: 'generate run end-of-run'
         run: ./scripts/e2e/run-oca.sh
 
       # docker compose up -d runs detached, so the container's own stdout/
